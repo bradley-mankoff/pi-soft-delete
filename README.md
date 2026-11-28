@@ -28,6 +28,16 @@ One folder per destruction, under the archive root, named for its date, time and
 
 Archives older than the keep-days are purged whenever a new archive is written and when a session starts. There is no scheduled job.
 
+## What the agent sees
+
+After the command finishes, the bash tool's result tells the agent that an archive was made, so the agent can tell the Human where the copy is instead of reporting the work as lost. One line is added to the result, in its text and in its structured output:
+
+```
+soft-delete kept a copy of what this command destroyed in ~/.local/share/soft-delete/2026-11-28_16-57-44_git.checkout-double-dash; its note.md says how to restore it.
+```
+
+The line is added whether the command succeeded or failed, because the archive exists either way. When no archive was made, the result is left unchanged. The archive is remembered by the bash call's id and forgotten once its result is handled, so concurrent calls each name their own archive.
+
 ## Settings
 
 Put settings under the `softDelete` key in pi's `settings.json` (global or project):

@@ -13,6 +13,8 @@ import type {
 	SessionStartEvent,
 	ToolCallEvent,
 	ToolCallEventResult,
+	ToolResultEvent,
+	ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
 import type { SoftDeleteSettings } from "../extensions/archive.ts";
 import softDelete from "../extensions/soft-delete.ts";
@@ -58,6 +60,10 @@ export const makeWorkspace = (overrides: Partial<SoftDeleteSettings> = {}): Work
 
 type Handlers = {
 	toolCall?: (event: ToolCallEvent, ctx: ExtensionContext) => Promise<ToolCallEventResult | void> | ToolCallEventResult | void;
+	toolResult?: (
+		event: ToolResultEvent,
+		ctx: ExtensionContext,
+	) => Promise<ToolResultEventResult | undefined> | ToolResultEventResult | undefined;
 	sessionStart?: (event: SessionStartEvent, ctx: ExtensionContext) => Promise<void> | void;
 };
 
@@ -67,6 +73,7 @@ export const loadSoftDelete = (settings: unknown): Handlers => {
 	const pi = {
 		on(event: string, handler: unknown) {
 			if (event === "tool_call") handlers.toolCall = handler as Handlers["toolCall"];
+			if (event === "tool_result") handlers.toolResult = handler as Handlers["toolResult"];
 			if (event === "session_start") handlers.sessionStart = handler as Handlers["sessionStart"];
 			return () => {};
 		},
@@ -82,12 +89,41 @@ export const contextFor = (cwd: string, sessionFile: string): ExtensionContext =
 		sessionManager: { getSessionFile: () => sessionFile },
 	}) as unknown as ExtensionContext;
 
-export const bashCall = (command: string): ToolCallEvent => ({
+export const bashCall = (command: string, toolCallId = "call-1"): ToolCallEvent => ({
 	type: "tool_call",
-	toolCallId: "call-1",
+	toolCallId,
 	toolName: "bash",
 	input: { command },
 });
+
+/** The result pi hands a `tool_result` handler after a bash call finishes. */
+export const bashResult = (options: {
+	command: string;
+	toolCallId?: string;
+	output?: string;
+	isError?: boolean;
+	structuredContent?: ToolResultEvent["structuredContent"];
+}): ToolResultEvent =>
+	({
+		type: "tool_result",
+		toolName: "bash",
+		toolCallId: options.toolCallId ?? "call-1",
+		input: { command: options.command },
+		content: [{ type: "text", text: options.output ?? "(no output)" }],
+		isError: options.isError ?? false,
+		details: undefined,
+		...(options.structuredContent === undefined ? {} : { structuredContent: options.structuredContent }),
+	}) as ToolResultEvent;
+
+/** Drive the extension's `tool_result` handler as pi does after a bash command finishes. */
+export const driveToolResult = async (
+	handlers: Handlers,
+	workspace: Workspace,
+	result: ToolResultEvent,
+): Promise<ToolResultEventResult | undefined> => {
+	if (!handlers.toolResult) throw new Error("the extension registered no tool_result handler");
+	return (await handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile))) ?? undefined;
+};
 
 /**
  * Drive the extension's `tool_call` handler as pi does before a bash command runs: the
@@ -98,10 +134,11 @@ export const driveToolCall = async (
 	workspace: Workspace,
 	command: string,
 	cwd: string = workspace.repo,
+	toolCallId: string = "call-1",
 ): Promise<ToolCallEventResult | void> => {
 	if (!handlers.toolCall) throw new Error("the extension registered no tool_call handler");
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);
-	return handlers.toolCall(bashCall(command), contextFor(cwd, workspace.sessionFile));
+	return handlers.toolCall(bashCall(command, toolCallId), contextFor(cwd, workspace.sessionFile));
 };
 
 /** Drive the extension's `session_start` handler as pi does when a session opens. */
