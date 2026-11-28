@@ -19,6 +19,9 @@ import type {
 import type { SoftDeleteSettings } from "../extensions/archive.ts";
 import softDelete from "../extensions/soft-delete.ts";
 
+/** The tool call id a test's bash call and its result share when the test names none. */
+const DEFAULT_TOOL_CALL_ID = "call-1";
+
 export type Workspace = {
 	/** The one temporary folder every other path lives under. */
 	dir: string;
@@ -89,7 +92,7 @@ export const contextFor = (cwd: string, sessionFile: string): ExtensionContext =
 		sessionManager: { getSessionFile: () => sessionFile },
 	}) as unknown as ExtensionContext;
 
-export const bashCall = (command: string, toolCallId = "call-1"): ToolCallEvent => ({
+export const bashCall = (command: string, toolCallId = DEFAULT_TOOL_CALL_ID): ToolCallEvent => ({
 	type: "tool_call",
 	toolCallId,
 	toolName: "bash",
@@ -107,7 +110,7 @@ export const bashResult = (options: {
 	({
 		type: "tool_result",
 		toolName: "bash",
-		toolCallId: options.toolCallId ?? "call-1",
+		toolCallId: options.toolCallId ?? DEFAULT_TOOL_CALL_ID,
 		input: { command: options.command },
 		content: [{ type: "text", text: options.output ?? "(no output)" }],
 		isError: options.isError ?? false,
@@ -122,7 +125,7 @@ export const driveToolResult = async (
 	result: ToolResultEvent,
 ): Promise<ToolResultEventResult | undefined> => {
 	if (!handlers.toolResult) throw new Error("the extension registered no tool_result handler");
-	return (await handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile))) ?? undefined;
+	return handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile));
 };
 
 /**
@@ -134,7 +137,7 @@ export const driveToolCall = async (
 	workspace: Workspace,
 	command: string,
 	cwd: string = workspace.repo,
-	toolCallId: string = "call-1",
+	toolCallId: string = DEFAULT_TOOL_CALL_ID,
 ): Promise<ToolCallEventResult | void> => {
 	if (!handlers.toolCall) throw new Error("the extension registered no tool_call handler");
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);

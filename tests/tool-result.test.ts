@@ -25,6 +25,12 @@ const commitFiles = (repo: string, files: Record<string, string>): void => {
 	execFileSync("git", ["-C", repo, "commit", "-qm", "start"]);
 };
 
+/** Commit notes.txt, then change it, so a git discard has an edit to destroy. */
+const commitThenChangeNotes = (workspace: Workspace): void => {
+	commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
+	writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+};
+
 /** The archive folders the archive root holds, newest name last. */
 const archiveFolders = (workspace: Workspace): string[] =>
 	existsSync(workspace.archiveRoot)
@@ -45,8 +51,7 @@ const clearWorkspace = (workspace: Workspace): void => rmSync(workspace.dir, { r
 test("the bash result after an archived git discard names the archive folder and its note.md", async () => {
 	const workspace = makeWorkspace();
 	try {
-		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
-		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
@@ -94,8 +99,7 @@ test("a harmless command's bash result is left unchanged", async () => {
 test("the archive is named in the bash result when the command failed", async () => {
 	const workspace = makeWorkspace();
 	try {
-		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
-		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
@@ -123,8 +127,7 @@ test("the archive is named in the bash result when the command failed", async ()
 test("a parent bash call and its nested call gain the line only on the destructive one's result", async () => {
 	const workspace = makeWorkspace();
 	try {
-		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
-		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt", workspace.repo, "call-parent");
@@ -155,8 +158,7 @@ test("a parent bash call and its nested call gain the line only on the destructi
 test("the archive is named once, and a later result for the same call is left unchanged", async () => {
 	const workspace = makeWorkspace();
 	try {
-		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
-		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
@@ -175,8 +177,7 @@ test("the archive is named once, and a later result for the same call is left un
 test("the line is added to the bash result's structured output as well as its content", async () => {
 	const workspace = makeWorkspace();
 	try {
-		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
-		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
+		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
