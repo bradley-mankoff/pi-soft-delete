@@ -20,6 +20,30 @@ import type {
 import type { PiSettings, SoftDeleteSettings } from "../extensions/archive.ts";
 import softDelete from "../extensions/soft-delete.ts";
 
+/** Every handler the stand-in records, plus the ignored shape it accepts for all other events. */
+type StandInHandler =
+	| ToolCallHandler
+	| ToolResultHandler
+	| SessionStartHandler
+	| ExtensionHandler<never, unknown>;
+
+/** pi's `on` overloads pair each event name with its handler type; these guards restore that pairing from the union the stand-in receives. */
+const isToolCallHandler = (event: string, _handler: StandInHandler): _handler is ToolCallHandler =>
+	event === "tool_call";
+
+const isToolResultHandler = (event: string, _handler: StandInHandler): _handler is ToolResultHandler =>
+	event === "tool_result";
+
+const isSessionStartHandler = (
+	event: string,
+	_handler: StandInHandler,
+): _handler is SessionStartHandler => event === "session_start";
+
+/** The stand-in implements only what the extension reads; anything else throws if a test ever reaches it. */
+const unimplemented = (name: string): never => {
+	throw new Error(`stand-in pi does not implement ${name}`);
+};
+
 /** The tool call id a test's bash call and its result share when the test names none. */
 const DEFAULT_TOOL_CALL_ID = "call-1";
 
@@ -82,23 +106,66 @@ type Handlers = {
 export const loadSoftDelete = (settings: PiSettings): Handlers => {
 	const handlers: Handlers = {};
 
+	let eventBus: ExtensionAPI["events"] | undefined;
+
 	const pi: ExtensionAPI = {
-		on(event: string, handler: ToolCallHandler | ToolResultHandler | SessionStartHandler): () => void {
-			if (event === "tool_call") {
+		// The stand-in records the three events the tests drive and ignores every other event.
+		on(event: string, handler: StandInHandler): () => void {
+			if (isToolCallHandler(event, handler)) {
 				handlers.toolCall = handler;
 			}
 
-			if (event === "tool_result") {
+			if (isToolResultHandler(event, handler)) {
 				handlers.toolResult = handler;
 			}
 
-			if (event === "session_start") {
+			if (isSessionStartHandler(event, handler)) {
 				handlers.sessionStart = handler;
 			}
 
 			return () => {};
 		},
+		registerTool: () => unimplemented("pi.registerTool"),
+		registerCommand: () => unimplemented("pi.registerCommand"),
+		registerShortcut: () => unimplemented("pi.registerShortcut"),
+		registerFlag: () => unimplemented("pi.registerFlag"),
+		getFlag: () => unimplemented("pi.getFlag"),
+		registerMessageRenderer: () => unimplemented("pi.registerMessageRenderer"),
+		registerMarkdownTransformer: () => unimplemented("pi.registerMarkdownTransformer"),
+		registerEntryRenderer: () => unimplemented("pi.registerEntryRenderer"),
+		registerToolRenderer: () => unimplemented("pi.registerToolRenderer"),
+		sendMessage: () => unimplemented("pi.sendMessage"),
+		sendUserMessage: () => unimplemented("pi.sendUserMessage"),
+		appendEntry: () => unimplemented("pi.appendEntry"),
+		setSessionName: () => unimplemented("pi.setSessionName"),
+		getSessionName: () => unimplemented("pi.getSessionName"),
+		setLabel: () => unimplemented("pi.setLabel"),
+		exec: () => unimplemented("pi.exec"),
+		getActiveTools: () => unimplemented("pi.getActiveTools"),
+		getAllTools: () => unimplemented("pi.getAllTools"),
 		getSettings: (): PiSettings => settings,
+		setActiveTools: () => unimplemented("pi.setActiveTools"),
+		getCommands: () => unimplemented("pi.getCommands"),
+		setModel: () => unimplemented("pi.setModel"),
+		getThinkingLevel: () => unimplemented("pi.getThinkingLevel"),
+		setThinkingLevel: () => unimplemented("pi.setThinkingLevel"),
+		registerProvider: () => unimplemented("pi.registerProvider"),
+		unregisterProvider: () => unimplemented("pi.unregisterProvider"),
+		registerMcpServer: () => unimplemented("pi.registerMcpServer"),
+		unregisterMcpServer: () => unimplemented("pi.unregisterMcpServer"),
+		getMcpServers: () => unimplemented("pi.getMcpServers"),
+		registerVirtualModel: () => unimplemented("pi.registerVirtualModel"),
+		unregisterVirtualModel: () => unimplemented("pi.unregisterVirtualModel"),
+		get events(): ExtensionAPI["events"] {
+			if (eventBus === undefined) {
+				return unimplemented("pi.events");
+			}
+
+			return eventBus;
+		},
+		set events(bus: ExtensionAPI["events"]) {
+			eventBus = bus;
+		},
 	};
 
 	softDelete(pi);
@@ -107,8 +174,75 @@ export const loadSoftDelete = (settings: PiSettings): Handlers => {
 };
 
 export const contextFor = (cwd: string, sessionFile: string): ExtensionContext => ({
+	ui: {
+		select: () => unimplemented("ui.select"),
+		confirm: () => unimplemented("ui.confirm"),
+		input: () => unimplemented("ui.input"),
+		notify: () => unimplemented("ui.notify"),
+		onTerminalInput: () => unimplemented("ui.onTerminalInput"),
+		setStatus: () => unimplemented("ui.setStatus"),
+		setWorkingMessage: () => unimplemented("ui.setWorkingMessage"),
+		setWorkingVisible: () => unimplemented("ui.setWorkingVisible"),
+		setWorkingIndicator: () => unimplemented("ui.setWorkingIndicator"),
+		setHiddenThinkingLabel: () => unimplemented("ui.setHiddenThinkingLabel"),
+		setWidget: () => unimplemented("ui.setWidget"),
+		setFooter: () => unimplemented("ui.setFooter"),
+		setHeader: () => unimplemented("ui.setHeader"),
+		setTitle: () => unimplemented("ui.setTitle"),
+		custom: () => unimplemented("ui.custom"),
+		pasteToEditor: () => unimplemented("ui.pasteToEditor"),
+		setEditorText: () => unimplemented("ui.setEditorText"),
+		getEditorText: () => unimplemented("ui.getEditorText"),
+		editor: () => unimplemented("ui.editor"),
+		addAutocompleteProvider: () => unimplemented("ui.addAutocompleteProvider"),
+		setEditorComponent: () => unimplemented("ui.setEditorComponent"),
+		getEditorComponent: () => unimplemented("ui.getEditorComponent"),
+		get theme(): never {
+			return unimplemented("ui.theme");
+		},
+		getAllThemes: () => unimplemented("ui.getAllThemes"),
+		getTheme: () => unimplemented("ui.getTheme"),
+		setTheme: () => unimplemented("ui.setTheme"),
+		getToolsExpanded: () => unimplemented("ui.getToolsExpanded"),
+		setToolsExpanded: () => unimplemented("ui.setToolsExpanded"),
+	},
+	mode: "tui",
+	hasUI: false,
 	cwd,
-	sessionManager: { getSessionFile: (): string => sessionFile },
+	sessionManager: {
+		getCwd: () => unimplemented("sessionManager.getCwd"),
+		getSessionDir: () => unimplemented("sessionManager.getSessionDir"),
+		getSessionId: () => unimplemented("sessionManager.getSessionId"),
+		getSessionFile: (): string | undefined => sessionFile,
+		getLeafId: () => unimplemented("sessionManager.getLeafId"),
+		getLeafEntry: () => unimplemented("sessionManager.getLeafEntry"),
+		getEntry: () => unimplemented("sessionManager.getEntry"),
+		getLabel: () => unimplemented("sessionManager.getLabel"),
+		getBranch: () => unimplemented("sessionManager.getBranch"),
+		buildContextEntries: () => unimplemented("sessionManager.buildContextEntries"),
+		buildSessionProjection: () => unimplemented("sessionManager.buildSessionProjection"),
+		getHeader: () => unimplemented("sessionManager.getHeader"),
+		getEntries: () => unimplemented("sessionManager.getEntries"),
+		getTree: () => unimplemented("sessionManager.getTree"),
+		getSessionName: () => unimplemented("sessionManager.getSessionName"),
+	},
+	get modelRegistry(): ExtensionContext["modelRegistry"] {
+		return unimplemented("modelRegistry");
+	},
+	set modelRegistry(registry: ExtensionContext["modelRegistry"]) {
+		unimplemented(`modelRegistry setter received ${registry.constructor.name}`);
+	},
+	model: undefined,
+	scopedModels: [],
+	isIdle: () => unimplemented("isIdle"),
+	isProjectTrusted: () => unimplemented("isProjectTrusted"),
+	signal: undefined,
+	abort: () => unimplemented("abort"),
+	hasPendingMessages: () => unimplemented("hasPendingMessages"),
+	shutdown: () => unimplemented("shutdown"),
+	getContextUsage: () => unimplemented("getContextUsage"),
+	compact: () => unimplemented("compact"),
+	getSystemPrompt: () => unimplemented("getSystemPrompt"),
 });
 
 export const bashCall = (command: string, toolCallId = DEFAULT_TOOL_CALL_ID): ToolCallEvent => ({
@@ -145,8 +279,8 @@ export const bashResult = (options: {
 
 /** The fields under the bash tool's structured output that the tests read. */
 type BashStructuredFields = {
-	output?: unknown;
-	exit_code?: unknown;
+	output?: NonNullable<ToolResultEvent["structuredContent"]>;
+	exit_code?: NonNullable<ToolResultEvent["structuredContent"]>;
 };
 
 /** Whether a structured result holds the bash tool's fields. */
@@ -181,7 +315,9 @@ export const driveToolResult = async (
 		throw new Error("the extension registered no tool_result handler");
 	}
 
-	return handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile));
+	const outcome = await handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile));
+
+	return outcome ?? undefined;
 };
 
 /**
