@@ -37,21 +37,53 @@ const expandTilde = (path: string): string => {
 	return path;
 };
 
-/** pi's settings object as `pi.getSettings()` returns it, read for the `softDelete` key. */
-export const settingsOf = (settings: unknown): SoftDeleteSettings => {
-	const raw = (settings as { softDelete?: Partial<SoftDeleteSettings> } | undefined)?.softDelete ?? {};
-	const archiveRoot = typeof raw.archiveRoot === "string" ? raw.archiveRoot.trim() : "";
+/** The part of pi's settings this package reads: everything else is left to pi. */
+export type PiSettings = {
+	softDelete?: unknown;
+};
+
+/** The fields under pi's `softDelete` key, each left unknown until it is parsed below. */
+type SoftDeleteFields = {
+	archiveRoot?: unknown;
+	keepDays?: unknown;
+	maxBytes?: unknown;
+};
+
+/** Whether a value from outside is an object, so its named fields can be read. */
+export const isSoftDeleteFields = (value: unknown): value is SoftDeleteFields => {
+	return Object.prototype.toString.call(value) === "[object Object]";
+};
+
+/** Whether a value from outside is a string, so string methods can be used. */
+export const isString = (value: unknown): value is string => {
+	return Object.prototype.toString.call(value) === "[object String]";
+};
+
+/** Whether a value from outside is a finite number, so numeric comparisons can be used. */
+export const isFiniteNumber = (value: unknown): value is number => {
+	return Number.isFinite(value);
+};
+
+/** Parse pi's settings for the `softDelete` key, falling back to defaults when it is missing or malformed. */
+export const settingsOf = (settings: PiSettings): SoftDeleteSettings => {
+	const softDelete = settings?.softDelete;
+	const raw = isSoftDeleteFields(softDelete) ? softDelete : {};
+	const archiveRootValue = raw.archiveRoot;
+	const archiveRoot = isString(archiveRootValue) ? archiveRootValue.trim() : "";
+
+	const keepDaysValue = raw.keepDays;
+	const maxBytesValue = raw.maxBytes;
 
 	return {
 		archiveRoot:
 			archiveRoot !== "" ? resolve(homedir(), expandTilde(archiveRoot)) : DEFAULT_ARCHIVE_ROOT,
 		keepDays:
-			typeof raw.keepDays === "number" && Number.isFinite(raw.keepDays) && raw.keepDays >= 0
-				? raw.keepDays
+			isFiniteNumber(keepDaysValue) && keepDaysValue >= 0
+				? keepDaysValue
 				: DEFAULT_KEEP_DAYS,
 		maxBytes:
-			typeof raw.maxBytes === "number" && Number.isFinite(raw.maxBytes) && raw.maxBytes > 0
-				? raw.maxBytes
+			isFiniteNumber(maxBytesValue) && maxBytesValue > 0
+				? maxBytesValue
 				: DEFAULT_MAX_BYTES,
 	};
 };
@@ -481,15 +513,21 @@ const worktreeTargets = (command: string, cwd: string): { tree: WorkingTree; tar
 
 	const branch = runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
 	const head = runGit(root, ["rev-parse", "--verify", "HEAD"]);
+	const checkout: WorktreeCheckout = {};
+
+	if (branch.ok && branch.stdout !== "") {
+		checkout.branch = branch.stdout;
+	}
+
+	if (head.ok && head.stdout !== "") {
+		checkout.head = head.stdout;
+	}
 
 	return {
 		tree: {
 			kind: "worktree",
 			root,
-			checkout: {
-				...(branch.ok && branch.stdout !== "" ? { branch: branch.stdout } : {}),
-				...(head.ok && head.stdout !== "" ? { head: head.stdout } : {}),
-			},
+			checkout,
 		},
 		targets: listed.targets,
 	};
@@ -506,6 +544,15 @@ type NotKeptRef = { label: string; why: string };
 
 /** One bundle to write: the refs it holds, and the temporary refs to delete once it does. */
 type BundlePlan = { label: string; stored: string; refs: Array<KeptRef>; cleanup: Array<string> };
+
+/** The outcome of planning one ref: the bundle plan, or why it could not be kept. */
+type RefPlanOutcome = { plan?: BundlePlan; missing?: NotKeptRef };
+
+/** The refs a push or delete names: the plans, those that could not be kept, and what could not be read. */
+type PlanListOutcome = { plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string };
+
+/** The bundles written to an archive: what was kept, and what was left behind. */
+type WrittenBundles = { bundles: Array<KeptBundle>; notBundled: Array<NotKeptRef> };
 
 /** A ref name made safe for a file name or a ref path component. */
 const bundleSlug = (name: string): string => name.replaceAll(/[^A-Za-z0-9._-]/g, "-").replace(/^-+/, "");
@@ -537,7 +584,7 @@ const localRefExists = (repo: string, ref: string): boolean => runGit(repo, ["sh
  * the command is being archived, so the bundle names it as it stands and the restore's fetch
  * puts the same name back.
  */
-const localRefPlan = (repo: string, ref: string, label: string): { plan?: BundlePlan; missing?: NotKeptRef } => {
+const localRefPlan = (repo: string, ref: string, label: string): RefPlanOutcome => {
 	const tip = runGit(repo, ["rev-parse", "--verify", ref]);
 
 	if (!tip.ok) {return { missing: { label, why: `the ref could not be read: ${tip.why}` } };}
@@ -555,12 +602,15 @@ const localRefPlan = (repo: string, ref: string, label: string): { plan?: Bundle
 /** A remote ref fetched into a temporary ref of this package's own, with the tip the remote reports now. */
 type FetchedRef = { tip: string; tempRef: string };
 
+/** The outcome of fetching one remote ref: the fetched ref, or why it could not be read. */
+type FetchOutcome = { fetched?: FetchedRef; why?: string };
+
 /**
  * Fetch one remote ref into a temporary ref of this package's own, so a bundle holds the remote's
  * tip as it is now rather than a stale remote-tracking copy. The caller deletes the temporary ref
  * once the bundle that names it is written; a failed fetch leaves none behind.
  */
-const fetchRemoteRef = (repo: string, remote: string, ref: string): { fetched?: FetchedRef; why?: string } => {
+const fetchRemoteRef = (repo: string, remote: string, ref: string): FetchOutcome => {
 	const tempRef = temporaryRef(remote, ref);
 	const fetched = runGit(repo, ["fetch", "--no-tags", remote, `+${ref}:${tempRef}`]);
 
@@ -588,7 +638,7 @@ const remoteRefPlan = (
 	remote: string,
 	candidates: Array<string>,
 	label: string,
-): { plan?: BundlePlan; missing?: NotKeptRef } => {
+): RefPlanOutcome => {
 	const failures: Array<string> = [];
 
 	for (const ref of candidates) {
@@ -730,14 +780,14 @@ const refMoveOf = (repo: string, refspec: string, deleting: boolean): RefMove =>
 };
 
 /** Add a kept plan, or the reason it could not be kept, to the two lists the note is written from. */
-const collect = (kept: { plan?: BundlePlan; missing?: NotKeptRef }, plans: Array<BundlePlan>, missing: Array<NotKeptRef>): void => {
+const collect = (kept: RefPlanOutcome, plans: Array<BundlePlan>, missing: Array<NotKeptRef>): void => {
 	if (kept.plan) {plans.push(kept.plan);}
 
 	if (kept.missing) {missing.push(kept.missing);}
 };
 
 /** One bundle plan per remote ref a push moves, fetching each first so its old tip is current. */
-const pushPlans = (repo: string, spec: PushSpec): { plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string } => {
+const pushPlans = (repo: string, spec: PushSpec): PlanListOutcome => {
 	if (spec.mirror) {
 		const listed = runGit(repo, ["ls-remote", "--refs", "--heads", "--tags", spec.remote]);
 
@@ -838,7 +888,7 @@ const localDeletePlans = (
 	tokens: Array<string>,
 	start: number,
 	namespace: "refs/heads" | "refs/tags",
-): { plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string } => {
+): PlanListOutcome => {
 	const names: Array<string> = [];
 	let optionsEnded = false;
 
@@ -896,7 +946,7 @@ const writeBundles = (options: {
 	archive: string;
 	plans: Array<BundlePlan>;
 	maxBytes: number;
-}): { bundles: Array<KeptBundle>; notBundled: Array<NotKeptRef> } => {
+}): WrittenBundles => {
 	const bundles: Array<KeptBundle> = [];
 	const notBundled: Array<NotKeptRef> = [];
 
