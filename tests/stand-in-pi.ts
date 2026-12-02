@@ -10,13 +10,14 @@ import { join } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
+	ExtensionHandler,
 	SessionStartEvent,
 	ToolCallEvent,
 	ToolCallEventResult,
 	ToolResultEvent,
 	ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
-import type { SoftDeleteSettings } from "../extensions/archive.ts";
+import type { PiSettings, SoftDeleteSettings } from "../extensions/archive.ts";
 import softDelete from "../extensions/soft-delete.ts";
 
 /** The tool call id a test's bash call and its result share when the test names none. */
@@ -71,33 +72,47 @@ type Handlers = {
 	sessionStart?: (event: SessionStartEvent, ctx: ExtensionContext) => Promise<void> | void;
 };
 
+/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+type ToolCallHandler = ExtensionHandler<ToolCallEvent, ToolCallEventResult>;
+
+/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+type ToolResultHandler = ExtensionHandler<ToolResultEvent, ToolResultEventResult>;
+
+/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+type SessionStartHandler = ExtensionHandler<SessionStartEvent>;
+
 /** Load the extension against a stand-in pi and return the handlers it registered. */
-export const loadSoftDelete = (settings: unknown): Handlers => {
+export const loadSoftDelete = (settings: PiSettings): Handlers => {
 	const handlers: Handlers = {};
 
-	const pi = {
-		on(event: string, handler: unknown) {
-			if (event === "tool_call") {handlers.toolCall = handler as Handlers["toolCall"];}
+	const pi: ExtensionAPI = {
+		on(event: string, handler: ToolCallHandler | ToolResultHandler | SessionStartHandler): () => void {
+			if (event === "tool_call") {
+				handlers.toolCall = handler;
+			}
 
-			if (event === "tool_result") {handlers.toolResult = handler as Handlers["toolResult"];}
+			if (event === "tool_result") {
+				handlers.toolResult = handler;
+			}
 
-			if (event === "session_start") {handlers.sessionStart = handler as Handlers["sessionStart"];}
+			if (event === "session_start") {
+				handlers.sessionStart = handler;
+			}
 
 			return () => {};
 		},
-		getSettings: () => settings,
-	} as unknown as ExtensionAPI;
+		getSettings: (): PiSettings => settings,
+	};
 
 	softDelete(pi);
 
 	return handlers;
 };
 
-export const contextFor = (cwd: string, sessionFile: string): ExtensionContext =>
-	({
-		cwd,
-		sessionManager: { getSessionFile: () => sessionFile },
-	}) as unknown as ExtensionContext;
+export const contextFor = (cwd: string, sessionFile: string): ExtensionContext => ({
+	cwd,
+	sessionManager: { getSessionFile: (): string => sessionFile },
+});
 
 export const bashCall = (command: string, toolCallId = DEFAULT_TOOL_CALL_ID): ToolCallEvent => ({
 	type: "tool_call",
@@ -113,8 +128,8 @@ export const bashResult = (options: {
 	output?: string;
 	isError?: boolean;
 	structuredContent?: ToolResultEvent["structuredContent"];
-}): ToolResultEvent =>
-	({
+}): ToolResultEvent => {
+	const result: ToolResultEvent = {
 		type: "tool_result",
 		toolName: "bash",
 		toolCallId: options.toolCallId ?? DEFAULT_TOOL_CALL_ID,
@@ -122,8 +137,42 @@ export const bashResult = (options: {
 		content: [{ type: "text", text: options.output ?? "(no output)" }],
 		isError: options.isError ?? false,
 		details: undefined,
-		...(options.structuredContent === undefined ? {} : { structuredContent: options.structuredContent }),
-	});
+	};
+
+	if (options.structuredContent !== undefined) {
+		result.structuredContent = options.structuredContent;
+	}
+
+	return result;
+};
+
+/** The fields under the bash tool's structured output that the tests read. */
+type BashStructuredFields = {
+	output?: unknown;
+	exit_code?: unknown;
+};
+
+/** Whether a structured result holds the bash tool's fields. */
+const isBashStructuredFields = (
+	value: ToolResultEvent["structuredContent"],
+): value is BashStructuredFields => Object.prototype.toString.call(value) === "[object Object]";
+
+/** The bash tool's structured output as the tests read it. */
+export type BashStructuredOutput = {
+	output: unknown;
+	exitCode: unknown;
+};
+
+/** Read the bash tool's structured output, checking its fields once for every test. */
+export const readBashStructured = (
+	structuredContent: ToolResultEvent["structuredContent"],
+): BashStructuredOutput | undefined => {
+	if (!isBashStructuredFields(structuredContent)) {
+		return undefined;
+	}
+
+	return { output: structuredContent.output, exitCode: structuredContent.exit_code };
+};
 
 /** Drive the extension's `tool_result` handler as pi does after a bash command finishes. */
 export const driveToolResult = async (
@@ -131,7 +180,9 @@ export const driveToolResult = async (
 	workspace: Workspace,
 	result: ToolResultEvent,
 ): Promise<ToolResultEventResult | undefined> => {
-	if (!handlers.toolResult) {throw new Error("the extension registered no tool_result handler");}
+	if (!handlers.toolResult) {
+		throw new Error("the extension registered no tool_result handler");
+	}
 
 	return handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile));
 };
@@ -147,7 +198,9 @@ export const driveToolCall = async (
 	cwd: string = workspace.repo,
 	toolCallId: string = DEFAULT_TOOL_CALL_ID,
 ): Promise<ToolCallEventResult | void> => {
-	if (!handlers.toolCall) {throw new Error("the extension registered no tool_call handler");}
+	if (!handlers.toolCall) {
+		throw new Error("the extension registered no tool_call handler");
+	}
 
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);
 
@@ -156,7 +209,9 @@ export const driveToolCall = async (
 
 /** Drive the extension's `session_start` handler as pi does when a session opens. */
 export const driveSessionStart = async (handlers: Handlers, workspace: Workspace): Promise<void> => {
-	if (!handlers.sessionStart) {throw new Error("the extension registered no session_start handler");}
+	if (!handlers.sessionStart) {
+		throw new Error("the extension registered no session_start handler");
+	}
 
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);
 	await handlers.sessionStart({ type: "session_start", reason: "startup" }, contextFor(workspace.repo, workspace.sessionFile));
