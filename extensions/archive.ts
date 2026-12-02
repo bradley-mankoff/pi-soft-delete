@@ -399,10 +399,10 @@ const statusTargets = (root: string, options: Array<string>): { targets: Array<T
 
 		if (!entry) {continue;}
 
-		const state = new Set(entry.slice(0, 2));
+		const statusChars = new Set(entry.slice(0, 2));
 		const path = entry.slice(3);
 
-		if (state.has("R") || state.has("C")) {index += 1;}
+		if (statusChars.has("R") || statusChars.has("C")) {index += 1;}
 
 		targets.push({ label: path, source: join(root, path), stored: join("files", path) });
 	}
@@ -1041,11 +1041,11 @@ const sizeOf = (path: string, remaining: number): number => {
 };
 
 /** A number as two digits, for the date and time parts of a folder name. */
-const pad = (value: number): string => String(value).padStart(2, "0");
+const padTwoDigits = (value: number): string => String(value).padStart(2, "0");
 
 /** A folder name pi-soft-delete owns: date, time, then the rule id. */
 const folderName = (now: Date, ruleId: string): string => {
-	const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+	const stamp = `${now.getFullYear()}-${padTwoDigits(now.getMonth() + 1)}-${padTwoDigits(now.getDate())}_${padTwoDigits(now.getHours())}-${padTwoDigits(now.getMinutes())}-${padTwoDigits(now.getSeconds())}`;
 
 	return `${stamp}_${ruleId.replaceAll(/[^A-Za-z0-9._-]/g, "-")}`;
 };
