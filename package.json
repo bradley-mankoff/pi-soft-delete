@@ -7,5 +7,15 @@
   "pi": { "extensions": ["./extensions/soft-delete.ts"] },
   "dependencies": { "cc-safety-net": "2.8.1" },
   "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
-  "scripts": { "test": "node --experimental-strip-types --no-warnings --test tests/*.test.ts" }
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "0.2.0",
+    "@oxlint/plugins": "1.96.0",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs8"
+  },
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test tests/*.test.ts",
+    "lint": "oxlint ."
+  }
 }
