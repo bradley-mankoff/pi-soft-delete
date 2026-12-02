@@ -15,7 +15,7 @@ import type {
 	ToolResultEvent,
 	ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { archiveCommand, isString, purgeArchives, settingsOf } from "./archive.ts";
+import { archiveCommand, isPlainObject, isString, purgeArchives, settingsOf } from "./archive.ts";
 
 /** The one line a bash result gains when an archive holds what its command destroyed. */
 const archiveLine = (archive: string): string =>
@@ -26,20 +26,16 @@ type BashInputFields = {
 	command: unknown;
 };
 
-/** Whether a value from outside is an object, so its named fields can be read. */
-const isBashInputFields = (value: unknown): value is BashInputFields => {
-	return Object.prototype.toString.call(value) === "[object Object]";
-};
+/** Whether a value from outside holds the bash tool's input. */
+const isBashInputFields = (value: unknown): value is BashInputFields => isPlainObject(value);
 
 /** The structured result's fields, with `output` left unknown: pi types the result, never the field, so the handler narrows it with isString below. */
 type StructuredFields = {
 	output?: unknown;
 };
 
-/** Whether a value from outside is an object, so its named fields can be read. */
-const isStructuredFields = (value: unknown): value is StructuredFields => {
-	return Object.prototype.toString.call(value) === "[object Object]";
-};
+/** Whether a value from outside holds the structured result's fields. */
+const isStructuredFields = (value: unknown): value is StructuredFields => isPlainObject(value);
 
 /**
  * The structured result with the line added to a string `output`. The caller parses the
@@ -71,11 +67,11 @@ export default function softDelete(pi: ExtensionAPI): void {
 
 		if (!isBashInputFields(event.input)) {return;}
 
-		if (!isString(event.input.command)) {return;}
-
-		if (event.input.command.trim() === "") {return;}
-
 		const command = event.input.command;
+
+		if (!isString(command)) {return;}
+
+		if (command.trim() === "") {return;}
 
 		try {
 			const archive = archiveCommand({
@@ -107,19 +103,12 @@ export default function softDelete(pi: ExtensionAPI): void {
 		};
 
 		if (event.structuredContent !== undefined) {
-			if (isStructuredFields(event.structuredContent)) {
-				if (isString(event.structuredContent.output)) {
-					result.structuredContent = structuredWithLine(
-						event.structuredContent,
-						event.structuredContent.output,
-						line,
-					);
-				} else {
-					result.structuredContent = event.structuredContent;
-				}
-			} else {
-				result.structuredContent = event.structuredContent;
-			}
+			const structuredContent = event.structuredContent;
+
+			result.structuredContent =
+				isStructuredFields(structuredContent) && isString(structuredContent.output)
+					? structuredWithLine(structuredContent, structuredContent.output, line)
+					: structuredContent;
 		}
 
 		return result;

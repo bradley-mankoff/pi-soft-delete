@@ -50,10 +50,13 @@ type SoftDeleteFields = {
 	maxBytes?: unknown;
 };
 
-/** Whether a value from outside is an object, so its named fields can be read. */
-const isSoftDeleteFields = (value: unknown): value is SoftDeleteFields => {
+/** Whether a value from outside is a plain object, so a named boundary guard can read its fields. */
+export const isPlainObject = (value: unknown): value is object => {
 	return Object.prototype.toString.call(value) === "[object Object]";
 };
+
+/** Whether a value from outside holds the fields under pi's `softDelete` key. */
+const isSoftDeleteFields = (value: unknown): value is SoftDeleteFields => isPlainObject(value);
 
 /** Whether a value from outside is a string, so string methods can be used. */
 export const isString = (value: unknown): value is string => {
