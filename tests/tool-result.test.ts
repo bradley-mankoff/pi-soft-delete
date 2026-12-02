@@ -9,7 +9,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { bashResult, driveToolCall, driveToolResult, loadSoftDelete, makeWorkspace } from "./stand-in-pi.ts";
+import { isString } from "../extensions/archive.ts";
+import { bashResult, driveToolCall, driveToolResult, loadSoftDelete, makeWorkspace, readBashStructured } from "./stand-in-pi.ts";
 import type { Workspace } from "./stand-in-pi.ts";
 
 /** Commit the given files in the given scratch repo. */
@@ -201,16 +202,19 @@ test("the line is added to the bash result's structured output as well as its co
 		);
 
 		assert.ok(result?.content, "the result names the archive in its content");
-		const structured = result.structuredContent;
-		assert.ok(
-			structured !== null && typeof structured === "object" && !Array.isArray(structured),
-			`the structured output is kept as an object: ${JSON.stringify(structured)}`,
-		);
-		const output = (structured as { output?: unknown }).output;
-		assert.equal(typeof output, "string", `the structured output keeps its output text: ${JSON.stringify(structured)}`);
-		assert.ok((output as string).includes(archive), `the structured output names the archive folder ${archive}: ${output}`);
-		assert.match(output as string, /note\.md/);
-		assert.equal((structured as { exit_code?: unknown }).exit_code, 0, "the other structured fields are unchanged");
+		const structured = readBashStructured(result.structuredContent);
+
+		if (structured === undefined) {
+			assert.fail(`the structured output is kept as an object: ${JSON.stringify(result.structuredContent)}`);
+		}
+
+		if (!isString(structured.output)) {
+			assert.fail(`the structured output keeps its output text: ${JSON.stringify(result.structuredContent)}`);
+		}
+
+		assert.ok(structured.output.includes(archive), `the structured output names the archive folder ${archive}: ${structured.output}`);
+		assert.match(structured.output, /note\.md/);
+		assert.equal(structured.exitCode, 0, "the other structured fields are unchanged");
 	} finally {
 		clearWorkspace(workspace);
 	}
