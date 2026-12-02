@@ -49,6 +49,7 @@ export const makeWorkspace = (overrides: Partial<SoftDeleteSettings> = {}): Work
 	mkdirSync(repo, { recursive: true });
 	mkdirSync(safetyNetHome, { recursive: true });
 	initScratchRepo(repo);
+
 	return {
 		dir,
 		repo,
@@ -73,16 +74,22 @@ type Handlers = {
 /** Load the extension against a stand-in pi and return the handlers it registered. */
 export const loadSoftDelete = (settings: unknown): Handlers => {
 	const handlers: Handlers = {};
+
 	const pi = {
 		on(event: string, handler: unknown) {
-			if (event === "tool_call") handlers.toolCall = handler as Handlers["toolCall"];
-			if (event === "tool_result") handlers.toolResult = handler as Handlers["toolResult"];
-			if (event === "session_start") handlers.sessionStart = handler as Handlers["sessionStart"];
+			if (event === "tool_call") {handlers.toolCall = handler as Handlers["toolCall"];}
+
+			if (event === "tool_result") {handlers.toolResult = handler as Handlers["toolResult"];}
+
+			if (event === "session_start") {handlers.sessionStart = handler as Handlers["sessionStart"];}
+
 			return () => {};
 		},
 		getSettings: () => settings,
 	} as unknown as ExtensionAPI;
+
 	softDelete(pi);
+
 	return handlers;
 };
 
@@ -116,7 +123,7 @@ export const bashResult = (options: {
 		isError: options.isError ?? false,
 		details: undefined,
 		...(options.structuredContent === undefined ? {} : { structuredContent: options.structuredContent }),
-	}) as ToolResultEvent;
+	});
 
 /** Drive the extension's `tool_result` handler as pi does after a bash command finishes. */
 export const driveToolResult = async (
@@ -124,7 +131,8 @@ export const driveToolResult = async (
 	workspace: Workspace,
 	result: ToolResultEvent,
 ): Promise<ToolResultEventResult | undefined> => {
-	if (!handlers.toolResult) throw new Error("the extension registered no tool_result handler");
+	if (!handlers.toolResult) {throw new Error("the extension registered no tool_result handler");}
+
 	return handlers.toolResult(result, contextFor(workspace.repo, workspace.sessionFile));
 };
 
@@ -139,14 +147,17 @@ export const driveToolCall = async (
 	cwd: string = workspace.repo,
 	toolCallId: string = DEFAULT_TOOL_CALL_ID,
 ): Promise<ToolCallEventResult | void> => {
-	if (!handlers.toolCall) throw new Error("the extension registered no tool_call handler");
+	if (!handlers.toolCall) {throw new Error("the extension registered no tool_call handler");}
+
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);
+
 	return handlers.toolCall(bashCall(command, toolCallId), contextFor(cwd, workspace.sessionFile));
 };
 
 /** Drive the extension's `session_start` handler as pi does when a session opens. */
 export const driveSessionStart = async (handlers: Handlers, workspace: Workspace): Promise<void> => {
-	if (!handlers.sessionStart) throw new Error("the extension registered no session_start handler");
+	if (!handlers.sessionStart) {throw new Error("the extension registered no session_start handler");}
+
 	process.env.CC_SAFETY_NET_HOME = realpathSync(workspace.safetyNetHome);
 	await handlers.sessionStart({ type: "session_start", reason: "startup" }, contextFor(workspace.repo, workspace.sessionFile));
 };

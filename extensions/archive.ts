@@ -30,8 +30,10 @@ const DEFAULT_MAX_BYTES = 1024 ** 3;
 
 /** Resolve a leading `~` from the home folder, leaving every other path as written. */
 const expandTilde = (path: string): string => {
-	if (path === "~") return homedir();
-	if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+	if (path === "~") {return homedir();}
+
+	if (path.startsWith("~/")) {return join(homedir(), path.slice(2));}
+
 	return path;
 };
 
@@ -39,6 +41,7 @@ const expandTilde = (path: string): string => {
 export const settingsOf = (settings: unknown): SoftDeleteSettings => {
 	const raw = (settings as { softDelete?: Partial<SoftDeleteSettings> } | undefined)?.softDelete ?? {};
 	const archiveRoot = typeof raw.archiveRoot === "string" ? raw.archiveRoot.trim() : "";
+
 	return {
 		archiveRoot:
 			archiveRoot !== "" ? resolve(homedir(), expandTilde(archiveRoot)) : DEFAULT_ARCHIVE_ROOT,
@@ -124,18 +127,25 @@ const RECURSIVE_DELETE_RULES = new Set([
  * added later needs no second list.
  */
 const targetSupplier = (ruleId: string): "find" | "xargs" | "parallel" | undefined => {
-	if (ruleId.startsWith("find.")) return "find";
-	if (ruleId.startsWith("xargs.")) return "xargs";
-	if (ruleId.startsWith("parallel.")) return "parallel";
+	if (ruleId.startsWith("find.")) {return "find";}
+
+	if (ruleId.startsWith("xargs.")) {return "xargs";}
+
+	if (ruleId.startsWith("parallel.")) {return "parallel";}
+
 	return undefined;
 };
 
 /** The destruction a denied rule causes, or undefined for a rule that destroys no work this package copies. */
 const destructionOf = (ruleId: string): Destruction | undefined => {
-	if (GIT_DISCARD_RULES.has(ruleId)) return "git-discard";
-	if (GIT_REF_RULES.has(ruleId)) return "git-ref";
-	if (GIT_WORKTREE_RULES.has(ruleId)) return "git-worktree";
-	if (RECURSIVE_DELETE_RULES.has(ruleId)) return "recursive-delete";
+	if (GIT_DISCARD_RULES.has(ruleId)) {return "git-discard";}
+
+	if (GIT_REF_RULES.has(ruleId)) {return "git-ref";}
+
+	if (GIT_WORKTREE_RULES.has(ruleId)) {return "git-worktree";}
+
+	if (RECURSIVE_DELETE_RULES.has(ruleId)) {return "recursive-delete";}
+
 	return undefined;
 };
 
@@ -146,79 +156,97 @@ type Target = { label: string; source: string; stored: string };
 type NotCopied = { label: string; why: string };
 
 /** Where a command word sits in the tokens, counting `/bin/rm` as `rm`. */
-const wordIndex = (tokens: string[], word: string): number => tokens.findIndex((token) => token.split("/").pop() === word);
+const wordIndex = (tokens: Array<string>, word: string): number => tokens.findIndex((token) => token.split("/").pop() === word);
 
 /** Split a command into words the way sh quotes them, keeping operators as their own words. */
-const tokenize = (command: string): string[] => {
-	const tokens: string[] = [];
+const tokenize = (command: string): Array<string> => {
+	const tokens: Array<string> = [];
 	let current = "";
 	let quote: "'" | '"' | undefined;
 	let escaped = false;
+
 	const push = (): void => {
-		if (current !== "") tokens.push(current);
+		if (current !== "") {tokens.push(current);}
+
 		current = "";
 	};
+
 	for (const character of command) {
 		if (escaped) {
 			current += character;
 			escaped = false;
 			continue;
 		}
+
 		if (character === "\\" && quote !== "'") {
 			escaped = true;
 			continue;
 		}
+
 		if (quote) {
-			if (character === quote) quote = undefined;
-			else current += character;
+			if (character === quote) {quote = undefined;}
+			else {current += character;}
+
 			continue;
 		}
+
 		if (character === "'" || character === '"') {
 			quote = character;
 			continue;
 		}
+
 		if (/\s/.test(character)) {
 			push();
 			continue;
 		}
+
 		if ("&|;><".includes(character)) {
 			push();
 			tokens.push(character);
 			continue;
 		}
+
 		current += character;
 	}
+
 	push();
+
 	return tokens;
 };
 
 /** A word sh would expand before rm sees it: a variable, a glob or command substitution. */
-const isDynamic = (word: string): boolean => /[$`*?\[\]{}]/.test(word) || (word.startsWith("~") && word !== "~" && !word.startsWith("~/"));
+const isDynamic = (word: string): boolean => /[$`*?[\]{}]/.test(word) || (word.startsWith("~") && word !== "~" && !word.startsWith("~/"));
 
 /** The tokens that end a command's arguments. */
-const OPERATORS = ["&", "|", ";", ">", "<"];
+const OPERATORS = new Set(["&", "|", ";", ">", "<"]);
 
 /** The tokens that separate one statement from the next; a redirection stays inside its statement. */
-const STATEMENT_SEPARATORS = ["&", "|", ";"];
+const STATEMENT_SEPARATORS = new Set(["&", "|", ";"]);
 
 /**
  * The words a command names after its options, up to the operator that ends the statement. A
  * `--` ends the options, so a path after it is read as written; git subcommands and rm share
  * this reading because a path is an operand to either.
  */
-const operandsAfter = (tokens: string[], start: number): string[] => {
-	const operands: string[] = [];
+const operandsAfter = (tokens: Array<string>, start: number): Array<string> => {
+	const operands: Array<string> = [];
 	let optionsEnded = false;
+
 	for (let index = start; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (OPERATORS.includes(token)) break;
+
+		if (OPERATORS.has(token)) {break;}
+
 		if (!optionsEnded && token === "--") {
 			optionsEnded = true;
 			continue;
 		}
-		if (!optionsEnded && token.startsWith("-") && token !== "-") continue;
+
+		if (!optionsEnded && token.startsWith("-") && token !== "-") {continue;}
+
 		operands.push(token);
 	}
+
 	return operands;
 };
 
@@ -230,26 +258,33 @@ const operandsAfter = (tokens: string[], start: number): string[] => {
  * copy. Git and rm share this reading, so `cd <folder> && <command>` lands in the folder the
  * cd names for either.
  */
-const folderBefore = (tokens: string[], commandAt: number, cwd: string, commandWord: string): { folder: string } | { unknown: string } => {
+const folderBefore = (tokens: Array<string>, commandAt: number, cwd: string, commandWord: string): { folder: string } | { unknown: string } => {
 	let folder = cwd;
 	let statementStart = true;
+
 	for (let index = 0; index < commandAt; index += 1) {
 		const token = tokens[index];
-		if (OPERATORS.includes(token)) {
+
+		if (OPERATORS.has(token)) {
 			statementStart = true;
 			continue;
 		}
+
 		if (!statementStart || token.split("/").pop() !== "cd") {
 			return { unknown: `the command runs \`${token}\` before ${commandWord}, so its folder cannot be read` };
 		}
+
 		const target = tokens[index + 1];
+
 		if (target === undefined || target === "-" || isDynamic(target)) {
 			return { unknown: "the command changes folder with a path that cannot be read" };
 		}
+
 		folder = resolve(folder, expandTilde(target));
 		index += 1;
 		statementStart = false;
 	}
+
 	return { folder };
 };
 
@@ -267,31 +302,43 @@ const GIT_FOLDER_OPTIONS = new Set(["-C", "--git-dir", "--work-tree", "--exec-pa
  * to copy from.
  */
 const gitGlobalOptions = (
-	tokens: string[],
+	tokens: Array<string>,
 	gitAt: number,
 	startFolder: string,
-): { options: string[]; folder: string } | { unknown: string } => {
-	const options: string[] = [];
+): { options: Array<string>; folder: string } | { unknown: string } => {
+	const options: Array<string> = [];
 	let folder = startFolder;
+
 	for (let index = gitAt + 1; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (!token.startsWith("-") || token === "-" || OPERATORS.includes(token)) break;
-		if (isDynamic(token)) return { unknown: `the option \`${token}\` names a folder that cannot be resolved` };
+
+		if (!token.startsWith("-") || token === "-" || OPERATORS.has(token)) {break;}
+
+		if (isDynamic(token)) {return { unknown: `the option \`${token}\` names a folder that cannot be resolved` };}
+
 		options.push(token);
-		if (!GIT_OPTIONS_TAKING_A_VALUE.has(token)) continue;
+
+		if (!GIT_OPTIONS_TAKING_A_VALUE.has(token)) {continue;}
+
 		const value = tokens[index + 1];
-		if (value === undefined) return { unknown: `the option \`${token}\` has no value` };
-		if (isDynamic(value)) return { unknown: `the value \`${value}\` of ${token} cannot be read` };
+
+		if (value === undefined) {return { unknown: `the option \`${token}\` has no value` };}
+
+		if (isDynamic(value)) {return { unknown: `the value \`${value}\` of ${token} cannot be read` };}
+
 		const written = GIT_FOLDER_OPTIONS.has(token) ? expandTilde(value) : value;
 		options.push(written);
-		if (token === "-C") folder = resolve(folder, written);
+
+		if (token === "-C") {folder = resolve(folder, written);}
+
 		index += 1;
 	}
+
 	return { options, folder };
 };
 
 /** Where a git command runs and which repository it names, after its global options. */
-type GitPlacement = { folder: string; repo: string; tokens: string[]; gitAt: number; options: string[] };
+type GitPlacement = { folder: string; repo: string; tokens: Array<string>; gitAt: number; options: Array<string> };
 
 /**
  * The repository a git command names, read from the tool call's folder and the absolute options
@@ -302,21 +349,32 @@ type GitPlacement = { folder: string; repo: string; tokens: string[]; gitAt: num
 const gitPlacement = (command: string, cwd: string): GitPlacement | { unknown: string } => {
 	const tokens = tokenize(command);
 	const gitAt = wordIndex(tokens, "git");
-	if (gitAt === -1) return { unknown: "the command does not name a git whose folder could be read" };
+
+	if (gitAt === -1) {return { unknown: "the command does not name a git whose folder could be read" };}
+
 	const placed = folderBefore(tokens, gitAt, cwd, "git");
-	if ("unknown" in placed) return placed;
+
+	if ("unknown" in placed) {return placed;}
+
 	const parsed = gitGlobalOptions(tokens, gitAt, placed.folder);
-	if ("unknown" in parsed) return parsed;
+
+	if ("unknown" in parsed) {return parsed;}
+
 	const top = spawnSync("git", [...parsed.options, "rev-parse", "--show-toplevel"], { cwd: placed.folder, encoding: "utf8" });
-	if (top.status !== 0) return { unknown: "the folder is not a git repository" };
+
+	if (top.status !== 0) {return { unknown: "the folder is not a git repository" };}
+
 	return { folder: parsed.folder, repo: top.stdout.trim(), tokens, gitAt, options: parsed.options };
 };
 
 /** Run git in a repository, answering its output or the first line of what went wrong. */
-const runGit = (repo: string, args: string[]): { ok: true; stdout: string } | { ok: false; why: string } => {
+const runGit = (repo: string, args: Array<string>): { ok: true; stdout: string } | { ok: false; why: string } => {
 	const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-	if (result.status === 0) return { ok: true, stdout: result.stdout.trim() };
+
+	if (result.status === 0) {return { ok: true, stdout: result.stdout.trim() };}
+
 	const why = (result.stderr || result.stdout || `git ${args.join(" ")} failed`).trim().split("\n")[0] ?? "git failed";
+
 	return { ok: false, why };
 };
 
@@ -325,22 +383,30 @@ const runGit = (repo: string, args: string[]): { ok: true; stdout: string } | { 
  * `files/` at the path git names. Porcelain paths are relative to the working tree root, so the
  * folder passed must be that root.
  */
-const statusTargets = (root: string, options: string[]): { targets: Target[] } | { unknown: string } => {
+const statusTargets = (root: string, options: Array<string>): { targets: Array<Target> } | { unknown: string } => {
 	const status = spawnSync("git", [...options, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
 		cwd: root,
 		encoding: "utf8",
 	});
-	if (status.status !== 0) return { unknown: "git status failed" };
+
+	if (status.status !== 0) {return { unknown: "git status failed" };}
+
 	const entries = status.stdout.split("\0");
-	const targets: Target[] = [];
+	const targets: Array<Target> = [];
+
 	for (let index = 0; index < entries.length; index += 1) {
 		const entry = entries[index];
-		if (!entry) continue;
-		const state = entry.slice(0, 2);
+
+		if (!entry) {continue;}
+
+		const state = new Set(entry.slice(0, 2));
 		const path = entry.slice(3);
-		if (state.includes("R") || state.includes("C")) index += 1;
+
+		if (state.has("R") || state.has("C")) {index += 1;}
+
 		targets.push({ label: path, source: join(root, path), stored: join("files", path) });
 	}
+
 	return { targets };
 };
 
@@ -364,11 +430,15 @@ const sameFolder = (left: string, right: string): boolean => {
 };
 
 /** The repository a git command runs in, and every changed and untracked file git status lists in it. */
-const gitTargets = (command: string, cwd: string): { tree: WorkingTree; targets: Target[] } | { unknown: string } => {
+const gitTargets = (command: string, cwd: string): { tree: WorkingTree; targets: Array<Target> } | { unknown: string } => {
 	const placement = gitPlacement(command, cwd);
-	if ("unknown" in placement) return placement;
+
+	if ("unknown" in placement) {return placement;}
+
 	const listed = statusTargets(placement.repo, placement.options);
-	if ("unknown" in listed) return listed;
+
+	if ("unknown" in listed) {return listed;}
+
 	return { tree: { kind: "repository", root: placement.repo }, targets: listed.targets };
 };
 
@@ -379,25 +449,39 @@ const gitTargets = (command: string, cwd: string): { tree: WorkingTree; targets:
  * path that is not the root of a working tree is named rather than guessed at, because git
  * itself would refuse it and its status paths would not be relative to it.
  */
-const worktreeTargets = (command: string, cwd: string): { tree: WorkingTree; targets: Target[] } | { unknown: string } => {
+const worktreeTargets = (command: string, cwd: string): { tree: WorkingTree; targets: Array<Target> } | { unknown: string } => {
 	const placement = gitPlacement(command, cwd);
-	if ("unknown" in placement) return placement;
+
+	if ("unknown" in placement) {return placement;}
+
 	const subcommand = gitSubcommand(placement.tokens, placement.gitAt);
+
 	if (subcommand === undefined || subcommand.name !== "worktree") {
 		return { unknown: "the command does not name a git worktree command" };
 	}
+
 	const [operation, named] = operandsAfter(placement.tokens, subcommand.at + 1);
-	if (operation !== "remove") return { unknown: "the command is not a git worktree remove" };
-	if (named === undefined) return { unknown: "the command names no worktree" };
-	if (isDynamic(named)) return { unknown: `the worktree \`${named}\` is a variable or a glob` };
+
+	if (operation !== "remove") {return { unknown: "the command is not a git worktree remove" };}
+
+	if (named === undefined) {return { unknown: "the command names no worktree" };}
+
+	if (isDynamic(named)) {return { unknown: `the worktree \`${named}\` is a variable or a glob` };}
+
 	const root = resolve(placement.folder, expandTilde(named));
 	const top = runGit(root, ["rev-parse", "--show-toplevel"]);
-	if (!top.ok) return { unknown: "the worktree folder is not a git working tree" };
-	if (!sameFolder(top.stdout, root)) return { unknown: "the folder is not the root of a git working tree" };
+
+	if (!top.ok) {return { unknown: "the worktree folder is not a git working tree" };}
+
+	if (!sameFolder(top.stdout, root)) {return { unknown: "the folder is not the root of a git working tree" };}
+
 	const listed = statusTargets(root, []);
-	if ("unknown" in listed) return listed;
+
+	if ("unknown" in listed) {return listed;}
+
 	const branch = runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
 	const head = runGit(root, ["rev-parse", "--verify", "HEAD"]);
+
 	return {
 		tree: {
 			kind: "worktree",
@@ -415,16 +499,16 @@ const worktreeTargets = (command: string, cwd: string): { tree: WorkingTree; tar
 type KeptRef = { label: string; tip: string; inBundle: string; restoredAs: string };
 
 /** A bundle holding one ref, or every ref a mirror push can move. */
-type KeptBundle = { stored: string; refs: KeptRef[] };
+type KeptBundle = { stored: string; refs: Array<KeptRef> };
 
 /** A ref this package meant to bundle but could not, and why, so the note names what was lost. */
 type NotKeptRef = { label: string; why: string };
 
 /** One bundle to write: the refs it holds, and the temporary refs to delete once it does. */
-type BundlePlan = { label: string; stored: string; refs: KeptRef[]; cleanup: string[] };
+type BundlePlan = { label: string; stored: string; refs: Array<KeptRef>; cleanup: Array<string> };
 
 /** A ref name made safe for a file name or a ref path component. */
-const bundleSlug = (name: string): string => name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^-+/, "");
+const bundleSlug = (name: string): string => name.replaceAll(/[^A-Za-z0-9._-]/g, "-").replace(/^-+/, "");
 
 /** A ref's name without the namespace that says whether it is a branch or a tag. */
 const shortRef = (ref: string): string => ref.replace(/^refs\/(?:heads|tags)\//, "");
@@ -455,7 +539,9 @@ const localRefExists = (repo: string, ref: string): boolean => runGit(repo, ["sh
  */
 const localRefPlan = (repo: string, ref: string, label: string): { plan?: BundlePlan; missing?: NotKeptRef } => {
 	const tip = runGit(repo, ["rev-parse", "--verify", ref]);
-	if (!tip.ok) return { missing: { label, why: `the ref could not be read: ${tip.why}` } };
+
+	if (!tip.ok) {return { missing: { label, why: `the ref could not be read: ${tip.why}` } };}
+
 	return {
 		plan: {
 			label,
@@ -477,13 +563,19 @@ type FetchedRef = { tip: string; tempRef: string };
 const fetchRemoteRef = (repo: string, remote: string, ref: string): { fetched?: FetchedRef; why?: string } => {
 	const tempRef = temporaryRef(remote, ref);
 	const fetched = runGit(repo, ["fetch", "--no-tags", remote, `+${ref}:${tempRef}`]);
+
 	if (fetched.ok) {
 		const tip = runGit(repo, ["rev-parse", "--verify", tempRef]);
-		if (tip.ok) return { fetched: { tip: tip.stdout, tempRef } };
+
+		if (tip.ok) {return { fetched: { tip: tip.stdout, tempRef } };}
+
 		runGit(repo, ["update-ref", "-d", tempRef]);
+
 		return { why: `the remote ref could not be read: ${tip.why}` };
 	}
+
 	runGit(repo, ["update-ref", "-d", tempRef]);
+
 	return { why: `the remote ref could not be fetched: ${fetched.why}` };
 };
 
@@ -494,16 +586,19 @@ const fetchRemoteRef = (repo: string, remote: string, ref: string): { fetched?: 
 const remoteRefPlan = (
 	repo: string,
 	remote: string,
-	candidates: string[],
+	candidates: Array<string>,
 	label: string,
 ): { plan?: BundlePlan; missing?: NotKeptRef } => {
-	const failures: string[] = [];
+	const failures: Array<string> = [];
+
 	for (const ref of candidates) {
 		const { fetched, why } = fetchRemoteRef(repo, remote, ref);
+
 		if (fetched === undefined) {
 			failures.push(why ?? "the remote ref could not be fetched");
 			continue;
 		}
+
 		return {
 			plan: {
 				label,
@@ -513,16 +608,20 @@ const remoteRefPlan = (
 			},
 		};
 	}
+
 	return { missing: { label, why: failures.join("; ") } };
 };
 
 /** The git subcommand after a git command's global options, and where it sits in the tokens. */
-const gitSubcommand = (tokens: string[], gitAt: number): { at: number; name: string } | undefined => {
+const gitSubcommand = (tokens: Array<string>, gitAt: number): { at: number; name: string } | undefined => {
 	for (let index = gitAt + 1; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (!token.startsWith("-") || token === "-") return { at: index, name: token };
-		if (GIT_OPTIONS_TAKING_A_VALUE.has(token)) index += 1;
+
+		if (!token.startsWith("-") || token === "-") {return { at: index, name: token };}
+
+		if (GIT_OPTIONS_TAKING_A_VALUE.has(token)) {index += 1;}
 	}
+
 	return undefined;
 };
 
@@ -536,55 +635,71 @@ type PushSpec = {
 	all: boolean;
 	tags: boolean;
 	remote: string;
-	refspecs: string[];
+	refspecs: Array<string>;
 };
 
 /** The remote a push without one named uses: the branch's push remote, then the user's default, then origin. */
 const defaultRemote = (repo: string): string => {
 	const branch = runGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-	const keys = [
-		...(branch.ok ? [`branch.${branch.stdout}.pushRemote`, "remote.pushDefault", `branch.${branch.stdout}.remote`] : ["remote.pushDefault"]),
-	];
+
+	const keys = branch.ok ? [`branch.${branch.stdout}.pushRemote`, "remote.pushDefault", `branch.${branch.stdout}.remote`] : ["remote.pushDefault"];
+
 	for (const key of keys) {
 		const configured = runGit(repo, ["config", "--get", key]);
-		if (configured.ok && configured.stdout !== "" && configured.stdout !== ".") return configured.stdout;
+
+		if (configured.ok && configured.stdout !== "" && configured.stdout !== ".") {return configured.stdout;}
 	}
+
 	return "origin";
 };
 
 /** The branch checked out in a repository, or undefined when HEAD is detached. */
 const currentBranch = (repo: string): string | undefined => {
 	const head = runGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+
 	return head.ok ? head.stdout : undefined;
 };
 
 /** Read a git push command's options, remote and refspecs; the first operand is always the remote. */
-const parsePush = (tokens: string[], start: number, repo: string): PushSpec => {
+const parsePush = (tokens: Array<string>, start: number, repo: string): PushSpec => {
 	let deleting = false;
 	let mirror = false;
 	let all = false;
 	let tags = false;
-	const operands: string[] = [];
+	const operands: Array<string> = [];
 	let optionsEnded = false;
+
 	for (let index = start; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (OPERATORS.includes(token)) break;
+
+		if (OPERATORS.has(token)) {break;}
+
 		if (!optionsEnded && token === "--") {
 			optionsEnded = true;
 			continue;
 		}
+
 		if (!optionsEnded && token.startsWith("-") && token !== "-") {
-			if (token === "--delete" || token === "-d" || /^-[A-Za-z]*d/.test(token)) deleting = true;
-			if (token === "--mirror") mirror = true;
-			if (token === "--all" || token === "--branches") all = true;
-			if (token === "--tags") tags = true;
+			if (token === "--delete" || token === "-d" || /^-[A-Za-z]*d/.test(token)) {deleting = true;}
+
+			if (token === "--mirror") {mirror = true;}
+
+			if (token === "--all" || token === "--branches") {all = true;}
+
+			if (token === "--tags") {tags = true;}
+
 			const option = token.split("=", 1)[0];
-			if (PUSH_OPTIONS_TAKING_A_VALUE.has(option) && !token.includes("=")) index += 1;
+
+			if (PUSH_OPTIONS_TAKING_A_VALUE.has(option) && !token.includes("=")) {index += 1;}
+
 			continue;
 		}
+
 		operands.push(token);
 	}
+
 	const [namedRemote, ...refspecs] = operands;
+
 	return { delete: deleting, mirror, all, tags, remote: namedRemote ?? defaultRemote(repo), refspecs };
 };
 
@@ -594,60 +709,78 @@ type RefMove = { remoteRef: string; delete: boolean };
 /** The remote ref a refspec names, reading `:old`, `old`, `src:old`, `+old` and their full forms alike. */
 const refMoveOf = (repo: string, refspec: string, deleting: boolean): RefMove => {
 	const body = refspec.startsWith("+") ? refspec.slice(1) : refspec;
-	if (deleting) return { remoteRef: body.startsWith(":") ? body.slice(1) : body, delete: true };
-	if (body.startsWith(":")) return { remoteRef: body.slice(1), delete: true };
+
+	if (deleting) {return { remoteRef: body.startsWith(":") ? body.slice(1) : body, delete: true };}
+
+	if (body.startsWith(":")) {return { remoteRef: body.slice(1), delete: true };}
+
 	const colon = body.indexOf(":");
 	const source = colon === -1 ? body : body.slice(0, colon);
 	const destination = colon === -1 ? body : body.slice(colon + 1);
-	if (destination === "") return { remoteRef: source, delete: true };
-	if (destination.startsWith("refs/")) return { remoteRef: destination, delete: false };
+
+	if (destination === "") {return { remoteRef: source, delete: true };}
+
+	if (destination.startsWith("refs/")) {return { remoteRef: destination, delete: false };}
+
 	const sourceIsTag =
 		source.startsWith("refs/tags/") ||
 		(source !== "" && localRefExists(repo, `refs/tags/${source}`) && !localRefExists(repo, `refs/heads/${source}`));
+
 	return { remoteRef: `${sourceIsTag ? "refs/tags" : "refs/heads"}/${destination}`, delete: false };
 };
 
 /** Add a kept plan, or the reason it could not be kept, to the two lists the note is written from. */
-const collect = (kept: { plan?: BundlePlan; missing?: NotKeptRef }, plans: BundlePlan[], missing: NotKeptRef[]): void => {
-	if (kept.plan) plans.push(kept.plan);
-	if (kept.missing) missing.push(kept.missing);
+const collect = (kept: { plan?: BundlePlan; missing?: NotKeptRef }, plans: Array<BundlePlan>, missing: Array<NotKeptRef>): void => {
+	if (kept.plan) {plans.push(kept.plan);}
+
+	if (kept.missing) {missing.push(kept.missing);}
 };
 
 /** One bundle plan per remote ref a push moves, fetching each first so its old tip is current. */
-const pushPlans = (repo: string, spec: PushSpec): { plans: BundlePlan[]; missing: NotKeptRef[]; unknown?: string } => {
+const pushPlans = (repo: string, spec: PushSpec): { plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string } => {
 	if (spec.mirror) {
 		const listed = runGit(repo, ["ls-remote", "--refs", "--heads", "--tags", spec.remote]);
+
 		if (!listed.ok) {
 			return { plans: [], missing: [{ label: `the refs on ${spec.remote}`, why: `the remote could not be listed: ${listed.why}` }] };
 		}
+
 		const remoteRefs = listed.stdout
 			.split("\n")
 			.filter(Boolean)
 			.map((line) => line.split("\t")[1] ?? "")
 			.filter(Boolean);
-		if (remoteRefs.length === 0) return { plans: [], missing: [], unknown: `the remote ${spec.remote} reports no ref to keep` };
-		const refs: KeptRef[] = [];
-		const cleanup: string[] = [];
-		const missing: NotKeptRef[] = [];
+
+		if (remoteRefs.length === 0) {return { plans: [], missing: [], unknown: `the remote ${spec.remote} reports no ref to keep` };}
+
+		const refs: Array<KeptRef> = [];
+		const cleanup: Array<string> = [];
+		const missing: Array<NotKeptRef> = [];
+
 		for (const remoteRef of remoteRefs) {
 			const label = `${spec.remote}/${shortRef(remoteRef)}`;
 			const { fetched, why } = fetchRemoteRef(repo, spec.remote, remoteRef);
+
 			if (fetched === undefined) {
 				missing.push({ label, why: why ?? "the remote ref could not be fetched" });
 				continue;
 			}
+
 			refs.push({ label, tip: fetched.tip, inBundle: fetched.tempRef, restoredAs: remoteRef });
 			cleanup.push(fetched.tempRef);
 		}
-		if (refs.length === 0) return { plans: [], missing };
+
+		if (refs.length === 0) {return { plans: [], missing };}
+
 		return {
 			plans: [{ label: `every ref on ${spec.remote}`, stored: bundlePath(`${spec.remote}-mirror`), refs, cleanup }],
 			missing,
 		};
 	}
 
-	const plans: BundlePlan[] = [];
-	const missing: NotKeptRef[] = [];
+	const plans: Array<BundlePlan> = [];
+	const missing: Array<NotKeptRef> = [];
+
 	const add = (remoteRef: string): void => {
 		collect(remoteRefPlan(repo, spec.remote, [remoteRef], `${spec.remote}/${shortRef(remoteRef)}`), plans, missing);
 	};
@@ -655,75 +788,105 @@ const pushPlans = (repo: string, spec: PushSpec): { plans: BundlePlan[]; missing
 	if (spec.all || spec.tags) {
 		const namespace = spec.all ? "refs/heads" : "refs/tags";
 		const listed = runGit(repo, ["for-each-ref", "--format=%(refname)", namespace]);
-		if (!listed.ok) return { plans, missing, unknown: `the refs could not be listed: ${listed.why}` };
+
+		if (!listed.ok) {return { plans, missing, unknown: `the refs could not be listed: ${listed.why}` };}
+
 		const refs = listed.stdout.split("\n").filter(Boolean);
-		if (refs.length === 0) return { plans, missing, unknown: "the command names no ref to push" };
-		for (const ref of refs) add(ref);
+
+		if (refs.length === 0) {return { plans, missing, unknown: "the command names no ref to push" };}
+
+		for (const ref of refs) {add(ref);}
+
 		return { plans, missing };
 	}
 
 	if (spec.refspecs.length === 0) {
 		const branch = currentBranch(repo);
-		if (branch === undefined) return { plans, missing, unknown: "the command pushes the current branch, and HEAD is detached" };
+
+		if (branch === undefined) {return { plans, missing, unknown: "the command pushes the current branch, and HEAD is detached" };}
+
 		add(`refs/heads/${branch}`);
+
 		return { plans, missing };
 	}
 
 	for (const refspec of spec.refspecs) {
 		const move = refMoveOf(repo, refspec, spec.delete);
-		if (move.remoteRef === "") return { plans, missing, unknown: `the refspec \`${refspec}\` names no ref` };
+
+		if (move.remoteRef === "") {return { plans, missing, unknown: `the refspec \`${refspec}\` names no ref` };}
+
 		if (move.delete) {
 			const label = `${spec.remote}/${shortRef(move.remoteRef)}`;
+
 			const candidates = move.remoteRef.startsWith("refs/")
 				? [move.remoteRef]
 				: [`refs/heads/${move.remoteRef}`, `refs/tags/${move.remoteRef}`];
+
 			collect(remoteRefPlan(repo, spec.remote, candidates, label), plans, missing);
 			continue;
 		}
+
 		add(move.remoteRef);
 	}
+
 	return { plans, missing };
 };
 
 /** The refs a refused branch or tag deletion removes, as bundle plans. */
 const localDeletePlans = (
 	repo: string,
-	tokens: string[],
+	tokens: Array<string>,
 	start: number,
 	namespace: "refs/heads" | "refs/tags",
-): { plans: BundlePlan[]; missing: NotKeptRef[]; unknown?: string } => {
-	const names: string[] = [];
+): { plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string } => {
+	const names: Array<string> = [];
 	let optionsEnded = false;
+
 	for (let index = start; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (OPERATORS.includes(token)) break;
+
+		if (OPERATORS.has(token)) {break;}
+
 		if (!optionsEnded && token === "--") {
 			optionsEnded = true;
 			continue;
 		}
-		if (!optionsEnded && token.startsWith("-") && token !== "-") continue;
+
+		if (!optionsEnded && token.startsWith("-") && token !== "-") {continue;}
+
 		names.push(token);
 	}
-	if (names.length === 0) return { plans: [], missing: [], unknown: "the command names no ref to delete" };
-	const plans: BundlePlan[] = [];
-	const missing: NotKeptRef[] = [];
-	for (const name of names) collect(localRefPlan(repo, `${namespace}/${name}`, name), plans, missing);
+
+	if (names.length === 0) {return { plans: [], missing: [], unknown: "the command names no ref to delete" };}
+
+	const plans: Array<BundlePlan> = [];
+	const missing: Array<NotKeptRef> = [];
+
+	for (const name of names) {collect(localRefPlan(repo, `${namespace}/${name}`, name), plans, missing);}
+
 	return { plans, missing };
 };
 
 /** The bundle plans a refused ref command yields: the refs to keep, those it could not, and what it could not read. */
-type RefPlans = { repo?: string; plans: BundlePlan[]; missing: NotKeptRef[]; unknown?: string };
+type RefPlans = { repo?: string; plans: Array<BundlePlan>; missing: Array<NotKeptRef>; unknown?: string };
 
 /** The bundle plans for the refs a refused force push, branch delete, tag delete or mirror push moves. */
 const gitRefPlans = (command: string, cwd: string): RefPlans => {
 	const placement = gitPlacement(command, cwd);
-	if ("unknown" in placement) return { plans: [], missing: [], unknown: placement.unknown };
+
+	if ("unknown" in placement) {return { plans: [], missing: [], unknown: placement.unknown };}
+
 	const { repo, tokens } = placement;
 	const subcommand = gitSubcommand(tokens, placement.gitAt);
-	if (subcommand === undefined) return { repo, plans: [], missing: [], unknown: "the command names no git subcommand" };
-	if (subcommand.name === "branch") return { repo, ...localDeletePlans(repo, tokens, subcommand.at + 1, "refs/heads") };
-	if (subcommand.name === "tag") return { repo, ...localDeletePlans(repo, tokens, subcommand.at + 1, "refs/tags") };
-	if (subcommand.name === "push") return { repo, ...pushPlans(repo, parsePush(tokens, subcommand.at + 1, repo)) };
+
+	if (subcommand === undefined) {return { repo, plans: [], missing: [], unknown: "the command names no git subcommand" };}
+
+	if (subcommand.name === "branch") {return { repo, ...localDeletePlans(repo, tokens, subcommand.at + 1, "refs/heads") };}
+
+	if (subcommand.name === "tag") {return { repo, ...localDeletePlans(repo, tokens, subcommand.at + 1, "refs/tags") };}
+
+	if (subcommand.name === "push") {return { repo, ...pushPlans(repo, parsePush(tokens, subcommand.at + 1, repo)) };}
+
 	return { repo, plans: [], missing: [], unknown: "the command moves no ref this package knows how to keep" };
 };
 
@@ -731,49 +894,61 @@ const gitRefPlans = (command: string, cwd: string): RefPlans => {
 const writeBundles = (options: {
 	repo: string;
 	archive: string;
-	plans: BundlePlan[];
+	plans: Array<BundlePlan>;
 	maxBytes: number;
-}): { bundles: KeptBundle[]; notBundled: NotKeptRef[] } => {
-	const bundles: KeptBundle[] = [];
-	const notBundled: NotKeptRef[] = [];
+}): { bundles: Array<KeptBundle>; notBundled: Array<NotKeptRef> } => {
+	const bundles: Array<KeptBundle> = [];
+	const notBundled: Array<NotKeptRef> = [];
+
 	for (const plan of options.plans) {
 		const destination = join(options.archive, plan.stored);
+
 		try {
 			mkdirSync(dirname(destination), { recursive: true });
 			const created = runGit(options.repo, ["bundle", "create", destination, ...plan.refs.map((ref) => ref.inBundle)]);
+
 			if (!created.ok) {
 				rmSync(destination, { force: true });
 				notBundled.push({ label: plan.label, why: `bundle failed: ${created.why}` });
 				continue;
 			}
+
 			if (statSync(destination).size > options.maxBytes) {
 				rmSync(destination, { force: true });
 				notBundled.push({ label: plan.label, why: `over the ${options.maxBytes}-byte size cap` });
 				continue;
 			}
+
 			bundles.push({ stored: plan.stored, refs: plan.refs });
 		} catch (error) {
 			rmSync(destination, { force: true });
 			notBundled.push({ label: plan.label, why: `bundle failed: ${error instanceof Error ? error.message : String(error)}` });
 		} finally {
-			for (const ref of plan.cleanup) runGit(options.repo, ["update-ref", "-d", ref]);
+			for (const ref of plan.cleanup) {runGit(options.repo, ["update-ref", "-d", ref]);}
 		}
 	}
+
 	return { bundles, notBundled };
 };
 
 /** Every temporary root a recursive delete may destroy without an archive. */
-const temporaryRoots = (): string[] => {
+const temporaryRoots = (): Array<string> => {
 	const roots = new Set<string>(["/tmp", "/private/tmp", tmpdir()]);
 	const environmentTmp = process.env.TMPDIR;
-	if (environmentTmp) roots.add(environmentTmp);
-	for (const root of [...roots]) {
+
+	if (environmentTmp) {roots.add(environmentTmp);}
+
+	// Walk a copy: the loop adds each root's real path to roots, and a live walk would visit those too.
+	const snapshot = [...roots];
+
+	for (const root of snapshot) {
 		try {
 			roots.add(realpathSync(root));
 		} catch {
 			// A root that does not exist on this machine needs no alias.
 		}
 	}
+
 	return [...roots];
 };
 
@@ -782,11 +957,13 @@ const isWithin = (path: string, root: string): boolean => path === root || path.
 /** Whether a path is inside /tmp or $TMPDIR, compared both as written and resolved. */
 const isTemporary = (path: string): boolean => {
 	const written = [path];
+
 	try {
 		written.push(realpathSync(path));
 	} catch {
 		// A path that no longer exists is compared as written.
 	}
+
 	return written.some((candidate) => temporaryRoots().some((root) => isWithin(candidate, root)));
 };
 
@@ -796,29 +973,42 @@ const isTemporary = (path: string): boolean => {
  * the folder it really deletes. A target in a temporary folder is dropped: destroying it
  * loses nothing worth keeping.
  */
-const deleteTargets = (command: string, cwd: string): { paths: string[] } | { unknown: string } => {
+const deleteTargets = (command: string, cwd: string): { paths: Array<string> } | { unknown: string } => {
 	const tokens = tokenize(command);
 	const rmAt = wordIndex(tokens, "rm");
-	if (rmAt === -1) return { unknown: "the command does not name an rm whose targets could be read" };
+
+	if (rmAt === -1) {return { unknown: "the command does not name an rm whose targets could be read" };}
+
 	const placed = folderBefore(tokens, rmAt, cwd, "rm");
-	if ("unknown" in placed) return placed;
+
+	if ("unknown" in placed) {return placed;}
+
 	const operands = operandsAfter(tokens, rmAt + 1);
-	if (operands.length === 0) return { unknown: "the command names no path" };
-	const paths: string[] = [];
+
+	if (operands.length === 0) {return { unknown: "the command names no path" };}
+
+	const paths: Array<string> = [];
+
 	for (const operand of operands) {
-		if (isDynamic(operand)) return { unknown: `the target \`${operand}\` is a variable or a glob` };
+		if (isDynamic(operand)) {return { unknown: `the target \`${operand}\` is a variable or a glob` };}
+
 		const path = resolve(placed.folder, expandTilde(operand));
-		if (!isTemporary(path)) paths.push(path);
+
+		if (!isTemporary(path)) {paths.push(path);}
 	}
+
 	return { paths };
 };
 
 /** Copy a file or folder, cloning it on APFS and falling back to a plain copy elsewhere. */
 const copy = (source: string, destination: string): void => {
 	const cloned = spawnSync("cp", ["-c", "-R", source, destination], { encoding: "utf8" });
-	if (cloned.status === 0) return;
+
+	if (cloned.status === 0) {return;}
+
 	const plain = spawnSync("cp", ["-R", source, destination], { encoding: "utf8" });
-	if (plain.status !== 0) throw new Error((plain.stderr || cloned.stderr || "cp failed").trim());
+
+	if (plain.status !== 0) {throw new Error((plain.stderr || cloned.stderr || "cp failed").trim());}
 };
 
 /**
@@ -829,31 +1019,42 @@ const copy = (source: string, destination: string): void => {
  */
 const sizeOf = (path: string, remaining: number): number => {
 	const stats = lstatSync(path);
-	if (!stats.isDirectory()) return stats.size;
+
+	if (!stats.isDirectory()) {return stats.size;}
+
 	let total = 0;
-	let names: string[];
+	let names: Array<string>;
+
 	try {
 		names = readdirSync(path);
 	} catch {
 		return total;
 	}
+
 	for (const name of names) {
 		total += sizeOf(join(path, name), Math.max(remaining - total, 1));
-		if (total > remaining) return total;
+
+		if (total > remaining) {return total;}
 	}
+
 	return total;
 };
 
+/** A number as two digits, for the date and time parts of a folder name. */
+const pad = (value: number): string => String(value).padStart(2, "0");
+
 /** A folder name pi-soft-delete owns: date, time, then the rule id. */
 const folderName = (now: Date, ruleId: string): string => {
-	const pad = (value: number): string => String(value).padStart(2, "0");
 	const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-	return `${stamp}_${ruleId.replace(/[^A-Za-z0-9._-]/g, "-")}`;
+
+	return `${stamp}_${ruleId.replaceAll(/[^A-Za-z0-9._-]/g, "-")}`;
 };
 
 const uniqueFolder = (root: string, name: string): string => {
 	let candidate = join(root, name);
-	for (let suffix = 2; existsSync(candidate); suffix += 1) candidate = join(root, `${name}_${suffix}`);
+
+	for (let suffix = 2; existsSync(candidate); suffix += 1) {candidate = join(root, `${name}_${suffix}`);}
+
 	return candidate;
 };
 
@@ -862,22 +1063,31 @@ const ARCHIVE_NAME = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/;
 /** When an archive folder was written, from the date and time at the start of its name. */
 const createdFromName = (name: string): number | undefined => {
 	const match = ARCHIVE_NAME.exec(name);
-	if (!match) return undefined;
+
+	if (!match) {return undefined;}
+
 	const [, year, month, day, hour, minute, second] = match.map(Number);
 	const created = new Date(year, month - 1, day, hour, minute, second).getTime();
+
 	return Number.isNaN(created) ? undefined : created;
 };
 
 /** Delete archive folders older than the keep-days. A folder whose name is not one this package wrote is left alone. */
-export const purgeArchives = (settings: SoftDeleteSettings, now: Date = new Date()): string[] => {
-	if (!existsSync(settings.archiveRoot)) return [];
+export const purgeArchives = (settings: SoftDeleteSettings, now: Date = new Date()): Array<string> => {
+	if (!existsSync(settings.archiveRoot)) {return [];}
+
 	const cutoff = now.getTime() - settings.keepDays * 24 * 60 * 60 * 1000;
-	const removed: string[] = [];
+	const removed: Array<string> = [];
+
 	for (const entry of readdirSync(settings.archiveRoot, { withFileTypes: true })) {
-		if (!entry.isDirectory()) continue;
+		if (!entry.isDirectory()) {continue;}
+
 		const created = createdFromName(entry.name);
-		if (created === undefined || created >= cutoff) continue;
+
+		if (created === undefined || created >= cutoff) {continue;}
+
 		const folder = join(settings.archiveRoot, entry.name);
+
 		try {
 			rmSync(folder, { recursive: true, force: true });
 			removed.push(folder);
@@ -885,6 +1095,7 @@ export const purgeArchives = (settings: SoftDeleteSettings, now: Date = new Date
 			// A folder that cannot be removed now is tried again at the next archive.
 		}
 	}
+
 	return removed;
 };
 
@@ -893,6 +1104,7 @@ const openArchive = (settings: SoftDeleteSettings, ruleId: string, now: Date): s
 	purgeArchives(settings, now);
 	const archive = uniqueFolder(settings.archiveRoot, folderName(now, ruleId));
 	mkdirSync(archive, { recursive: true });
+
 	return archive;
 };
 
@@ -905,21 +1117,29 @@ const refusedWord = (destruction: Destruction, ruleId: string): string =>
  * cc-safety-net reports one refusal per command, so a later destructive part gets no copy;
  * the note names those parts so the loss is not silent.
  */
-const laterStatements = (tokens: string[], commandAt: number): string[] => {
-	if (commandAt < 0) return [];
-	const statements: string[] = [];
-	let current: string[] = [];
+const laterStatements = (tokens: Array<string>, commandAt: number): Array<string> => {
+	if (commandAt < 0) {return [];}
+
+	const statements: Array<string> = [];
+	let current: Array<string> = [];
 	let commandEnded = false;
+
 	for (const token of tokens.slice(commandAt + 1)) {
-		if (!STATEMENT_SEPARATORS.includes(token)) {
-			if (commandEnded) current.push(token);
+		if (!STATEMENT_SEPARATORS.has(token)) {
+			if (commandEnded) {current.push(token);}
+
 			continue;
 		}
-		if (commandEnded && current.length > 0) statements.push(current.join(" "));
-		if (commandEnded) current = [];
+
+		if (commandEnded && current.length > 0) {statements.push(current.join(" "));}
+
+		if (commandEnded) {current = [];}
+
 		commandEnded = true;
 	}
-	if (current.length > 0) statements.push(current.join(" "));
+
+	if (current.length > 0) {statements.push(current.join(" "));}
+
 	return statements;
 };
 
@@ -929,13 +1149,16 @@ const laterStatements = (tokens: string[], commandAt: number): string[] => {
  * in the line, since the archive holds nothing that says what to check it out from.
  */
 const worktreeAddLine = (worktree: string, checkout: WorktreeCheckout): string => {
-	if (checkout.branch !== undefined) return `    git worktree add '${worktree}' '${checkout.branch}'`;
-	if (checkout.head !== undefined) return `    git worktree add --detach '${worktree}' '${checkout.head}'`;
+	if (checkout.branch !== undefined) {return `    git worktree add '${worktree}' '${checkout.branch}'`;}
+
+	if (checkout.head !== undefined) {return `    git worktree add --detach '${worktree}' '${checkout.head}'`;}
+
 	return `    git worktree add '${worktree}' '<branch-or-commit>'`;
 };
 
-const restoreLines = (archive: string, copied: Target[], tree: WorkingTree | undefined): string[] => {
-	if (copied.length === 0) return [];
+const restoreLines = (archive: string, copied: Array<Target>, tree: WorkingTree | undefined): Array<string> => {
+	if (copied.length === 0) {return [];}
+
 	if (tree?.kind === "worktree") {
 		return [
 			"In the repository the worktree belongs to, recreate it from the branch or commit it had, then copy the archived files back over it:",
@@ -944,15 +1167,18 @@ const restoreLines = (archive: string, copied: Target[], tree: WorkingTree | und
 			`    cp -R '${archive}/files/.' '${tree.root}/'`,
 		];
 	}
+
 	if (tree?.kind === "repository") {
 		return ["Copy the archived files back over the repository:", "", `    cp -R '${archive}/files/.' '${tree.root}/'`];
 	}
+
 	return copied.flatMap((target) => [`    cp -R '${join(archive, target.stored)}' '${target.label}'`]);
 };
 
 /** The fetch commands that put each bundled ref back, as the reader would run them. */
-const bundleRestoreLines = (archive: string, bundles: KeptBundle[]): string[] => {
-	if (bundles.length === 0) return [];
+const bundleRestoreLines = (archive: string, bundles: Array<KeptBundle>): Array<string> => {
+	if (bundles.length === 0) {return [];}
+
 	return [
 		"Fetch each ref back from its bundle; `--update-head-ok` lets the fetch also move a branch that is checked out, which `git reset --hard` then brings into the working tree:",
 		"",
@@ -964,8 +1190,8 @@ const bundleRestoreLines = (archive: string, bundles: KeptBundle[]): string[] =>
 
 /** What an archive holds: the copies of a discarded or deleted file, or the bundles of a moved ref. */
 type Kept =
-	| { kind: "copied"; copied: Target[]; notCopied: NotCopied[] }
-	| { kind: "bundled"; bundles: KeptBundle[]; notBundled: NotKeptRef[] };
+	| { kind: "copied"; copied: Array<Target>; notCopied: Array<NotCopied> }
+	| { kind: "bundled"; bundles: Array<KeptBundle>; notBundled: Array<NotKeptRef> };
 
 /** Write the note beside the copies or bundles: the command, where it ran, the session, the rule and the restore steps. */
 const writeNote = (options: {
@@ -975,14 +1201,14 @@ const writeNote = (options: {
 	sessionFile: string | undefined;
 	ruleId: string;
 	now: Date;
-	destruction: Destruction;
 	tree: WorkingTree | undefined;
 	unknown: string | undefined;
-	later: string[];
+	later: Array<string>;
 	kept: Kept;
 }): void => {
-	const { archive, command, cwd, sessionFile, ruleId, now, destruction, tree, unknown, later, kept } = options;
+	const { archive, command, cwd, sessionFile, ruleId, now, tree, unknown, later, kept } = options;
 	const keptWord = kept.kind === "bundled" ? "bundled" : "copied";
+
 	const lines = [
 		"# Soft delete archive",
 		"",
@@ -994,7 +1220,9 @@ const writeNote = (options: {
 		`- Created: ${now.toISOString()}`,
 		"",
 	];
-	if (unknown) lines.push("## Targets not worked out", "", `Nothing was ${keptWord}: ${unknown}.`, "");
+
+	if (unknown) {lines.push("## Targets not worked out", "", `Nothing was ${keptWord}: ${unknown}.`, "");}
+
 	if (later.length > 0) {
 		lines.push(
 			"## Not examined",
@@ -1005,31 +1233,32 @@ const writeNote = (options: {
 			"",
 		);
 	}
+
 	lines.push("## Restore", "");
+
 	const restore =
 		kept.kind === "bundled"
 			? bundleRestoreLines(archive, kept.bundles)
 			: restoreLines(archive, kept.copied, tree);
+
 	lines.push(...(restore.length > 0 ? restore : [`Nothing was ${keptWord}, so there is nothing to restore.`]));
+
 	if (kept.kind === "bundled") {
-		lines.push("", "## Bundled refs", "");
-		lines.push(
-			...(kept.bundles.length > 0
+		lines.push("", "## Bundled refs", "", ...(kept.bundles.length > 0
 				? kept.bundles.flatMap((bundle) => bundle.refs.map((ref) => `- ${ref.label} was at \`${ref.tip}\` (in \`${bundle.stored}\`)`))
-				: ["- nothing"]),
-		);
+				: ["- nothing"]));
+
 		if (kept.notBundled.length > 0) {
-			lines.push("", "## Not bundled", "");
-			lines.push(...kept.notBundled.map((ref) => `- ${ref.label} (${ref.why})`));
+			lines.push("", "## Not bundled", "", ...kept.notBundled.map((ref) => `- ${ref.label} (${ref.why})`));
 		}
 	} else {
-		lines.push("", "## Copied", "");
-		lines.push(...(kept.copied.length > 0 ? kept.copied.map((target) => `- ${target.label} (at \`${target.stored}\`)`) : ["- nothing"]));
+		lines.push("", "## Copied", "", ...(kept.copied.length > 0 ? kept.copied.map((target) => `- ${target.label} (at \`${target.stored}\`)`) : ["- nothing"]));
+
 		if (kept.notCopied.length > 0) {
-			lines.push("", "## Not copied", "");
-			lines.push(...kept.notCopied.map((target) => `- ${target.label} (${target.why})`));
+			lines.push("", "## Not copied", "", ...kept.notCopied.map((target) => `- ${target.label} (${target.why})`));
 		}
 	}
+
 	lines.push("");
 	writeFileSync(join(archive, "note.md"), lines.join("\n"));
 };
@@ -1046,11 +1275,16 @@ export const archiveCommand = (options: {
 	settings: SoftDeleteSettings;
 }): string | undefined => {
 	const { command, cwd, sessionFile, settings } = options;
-	if (command.trim() === "" || !isAbsolute(cwd)) return undefined;
+
+	if (command.trim() === "" || !isAbsolute(cwd)) {return undefined;}
+
 	const verdict = checkCommand({ command, cwd });
-	if (verdict.kind !== "deny") return undefined;
+
+	if (verdict.kind !== "deny") {return undefined;}
+
 	const destruction = destructionOf(verdict.ruleId);
-	if (!destruction) return undefined;
+
+	if (!destruction) {return undefined;}
 
 	const tokens = tokenize(command);
 	const later = laterStatements(tokens, wordIndex(tokens, refusedWord(destruction, verdict.ruleId)));
@@ -1059,10 +1293,12 @@ export const archiveCommand = (options: {
 		const now = new Date();
 		const archive = openArchive(settings, verdict.ruleId, now);
 		const listed = gitRefPlans(command, cwd);
+
 		const written =
 			listed.repo === undefined
 				? { bundles: [], notBundled: [] }
 				: writeBundles({ repo: listed.repo, archive, plans: listed.plans, maxBytes: settings.maxBytes });
+
 		writeNote({
 			archive,
 			command,
@@ -1070,20 +1306,22 @@ export const archiveCommand = (options: {
 			sessionFile,
 			ruleId: verdict.ruleId,
 			now,
-			destruction,
 			tree: listed.repo === undefined ? undefined : { kind: "repository", root: listed.repo },
 			unknown: listed.unknown,
 			later,
 			kept: { kind: "bundled", bundles: written.bundles, notBundled: [...listed.missing, ...written.notBundled] },
 		});
+
 		return archive;
 	}
 
 	let tree: WorkingTree | undefined;
-	let targets: Target[];
+	let targets: Array<Target>;
 	let unknown: string | undefined;
+
 	if (destruction === "git-discard" || destruction === "git-worktree") {
 		const listed = destruction === "git-worktree" ? worktreeTargets(command, cwd) : gitTargets(command, cwd);
+
 		if ("unknown" in listed) {
 			unknown = `the changed files could not be listed because ${listed.unknown}`;
 			targets = [];
@@ -1097,35 +1335,42 @@ export const archiveCommand = (options: {
 			targets = [];
 		} else {
 			const listed = deleteTargets(command, cwd);
+
 			if ("unknown" in listed) {
 				unknown = `the command's targets could not be worked out: ${listed.unknown}`;
 				targets = [];
 			} else {
 				targets = listed.paths.map((path) => ({ label: path, source: path, stored: join("files", path.slice(1)) }));
-				if (targets.length === 0) return undefined;
+
+				if (targets.length === 0) {return undefined;}
 			}
 		}
 	}
 
 	const now = new Date();
 	const archive = openArchive(settings, verdict.ruleId, now);
-	const copied: Target[] = [];
-	const notCopied: NotCopied[] = [];
+	const copied: Array<Target> = [];
+	const notCopied: Array<NotCopied> = [];
+
 	for (const target of targets) {
 		const destination = join(archive, target.stored);
+
 		try {
 			if (isWithin(target.source, settings.archiveRoot) || isWithin(settings.archiveRoot, target.source)) {
 				notCopied.push({ label: target.label, why: "inside the archive root" });
 				continue;
 			}
+
 			if (!existsSync(target.source)) {
 				notCopied.push({ label: target.label, why: "not on disk" });
 				continue;
 			}
+
 			if (sizeOf(target.source, settings.maxBytes) > settings.maxBytes) {
 				notCopied.push({ label: target.label, why: `over the ${settings.maxBytes}-byte size cap` });
 				continue;
 			}
+
 			mkdirSync(dirname(destination), { recursive: true });
 			copy(target.source, destination);
 			copied.push(target);
@@ -1133,6 +1378,7 @@ export const archiveCommand = (options: {
 			notCopied.push({ label: target.label, why: `copy failed: ${error instanceof Error ? error.message : String(error)}` });
 		}
 	}
+
 	writeNote({
 		archive,
 		command,
@@ -1140,11 +1386,11 @@ export const archiveCommand = (options: {
 		sessionFile,
 		ruleId: verdict.ruleId,
 		now,
-		destruction,
 		tree,
 		unknown,
 		later,
 		kept: { kind: "copied", copied, notCopied },
 	});
+
 	return archive;
 };
