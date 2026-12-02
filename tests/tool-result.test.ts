@@ -9,18 +9,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-	bashResult,
-	driveToolCall,
-	driveToolResult,
-	loadSoftDelete,
-	makeWorkspace,
-	type Workspace,
-} from "./stand-in-pi.ts";
+import { bashResult, driveToolCall, driveToolResult, loadSoftDelete, makeWorkspace } from "./stand-in-pi.ts";
+import type { Workspace } from "./stand-in-pi.ts";
 
 /** Commit the given files in the given scratch repo. */
 const commitFiles = (repo: string, files: Record<string, string>): void => {
-	for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+	for (const [name, text] of Object.entries(files)) {writeFileSync(join(repo, name), text);}
+
 	execFileSync("git", ["-C", repo, "add", "."]);
 	execFileSync("git", ["-C", repo, "commit", "-qm", "start"]);
 };
@@ -32,7 +27,7 @@ const commitThenChangeNotes = (workspace: Workspace): void => {
 };
 
 /** The archive folders the archive root holds, newest name last. */
-const archiveFolders = (workspace: Workspace): string[] =>
+const archiveFolders = (workspace: Workspace): Array<string> =>
 	existsSync(workspace.archiveRoot)
 		? readdirSync(workspace.archiveRoot, { withFileTypes: true })
 				.filter((entry) => entry.isDirectory())
@@ -43,6 +38,7 @@ const archiveFolders = (workspace: Workspace): string[] =>
 const onlyArchive = (workspace: Workspace): string => {
 	const folders = archiveFolders(workspace);
 	assert.equal(folders.length, 1, `expected one archive, found ${JSON.stringify(folders)}`);
+
 	return folders[0];
 };
 
@@ -50,12 +46,14 @@ const clearWorkspace = (workspace: Workspace): void => rmSync(workspace.dir, { r
 
 test("the bash result after an archived git discard names the archive folder and its note.md", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
 		const archive = onlyArchive(workspace);
+
 		const result = await driveToolResult(
 			handlers,
 			workspace,
@@ -80,9 +78,11 @@ test("the bash result after an archived git discard names the archive folder and
 
 test("a harmless command's bash result is left unchanged", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		const handlers = loadSoftDelete(workspace.settings);
 		await driveToolCall(handlers, workspace, "ls");
+
 		const result = await driveToolResult(
 			handlers,
 			workspace,
@@ -98,12 +98,14 @@ test("a harmless command's bash result is left unchanged", async () => {
 
 test("the archive is named in the bash result when the command failed", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
 		const archive = onlyArchive(workspace);
+
 		const result = await driveToolResult(
 			handlers,
 			workspace,
@@ -126,6 +128,7 @@ test("the archive is named in the bash result when the command failed", async ()
 
 test("a parent bash call and its nested call gain the line only on the destructive one's result", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
@@ -139,6 +142,7 @@ test("a parent bash call and its nested call gain the line only on the destructi
 			workspace,
 			bashResult({ command: "ls", toolCallId: "call-parent/1", output: "notes.txt\n" }),
 		);
+
 		assert.equal(harmless, undefined, "the harmless call's result gains no line");
 
 		const destructive = await driveToolResult(
@@ -146,6 +150,7 @@ test("a parent bash call and its nested call gain the line only on the destructi
 			workspace,
 			bashResult({ command: "git checkout -- notes.txt", toolCallId: "call-parent", output: "restored\n" }),
 		);
+
 		assert.ok(destructive?.content, "the destructive call's result names its archive");
 		const added = destructive.content.at(-1);
 		assert.ok(added?.type === "text", `the added content is text: ${JSON.stringify(destructive.content)}`);
@@ -157,6 +162,7 @@ test("a parent bash call and its nested call gain the line only on the destructi
 
 test("the archive is named once, and a later result for the same call is left unchanged", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
@@ -176,12 +182,14 @@ test("the archive is named once, and a later result for the same call is left un
 
 test("the line is added to the bash result's structured output as well as its content", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitThenChangeNotes(workspace);
 		const handlers = loadSoftDelete(workspace.settings);
 
 		await driveToolCall(handlers, workspace, "git checkout -- notes.txt");
 		const archive = onlyArchive(workspace);
+
 		const result = await driveToolResult(
 			handlers,
 			workspace,
@@ -210,6 +218,7 @@ test("the line is added to the bash result's structured output as well as its co
 
 test("two archived bash calls each name their own archive when their results arrive out of order", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "a.txt": "the committed a\n" });
 		writeFileSync(join(workspace.repo, "a.txt"), "the uncommitted a\n");
@@ -226,6 +235,7 @@ test("two archived bash calls each name their own archive when their results arr
 			workspace,
 			bashResult({ command: "git clean -fd", toolCallId: "call-b", output: "Removing b.txt\n" }),
 		);
+
 		const resultA = await driveToolResult(
 			handlers,
 			workspace,

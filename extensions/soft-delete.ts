@@ -34,8 +34,11 @@ const structuredWithLine = (
 	if (structuredContent === null || typeof structuredContent !== "object" || Array.isArray(structuredContent)) {
 		return structuredContent;
 	}
+
 	const output = (structuredContent as { output?: unknown }).output;
-	if (typeof output !== "string") return structuredContent;
+
+	if (typeof output !== "string") {return structuredContent;}
+
 	return { ...structuredContent, output: `${output}\n\n${line}` };
 };
 
@@ -52,9 +55,12 @@ export default function softDelete(pi: ExtensionAPI): void {
 	});
 
 	pi.on("tool_call", (event, ctx) => {
-		if (event.toolName !== "bash") return;
+		if (event.toolName !== "bash") {return;}
+
 		const command = event.input?.command;
-		if (typeof command !== "string" || command.trim() === "") return;
+
+		if (typeof command !== "string" || command.trim() === "") {return;}
+
 		try {
 			const archive = archiveCommand({
 				command,
@@ -62,19 +68,24 @@ export default function softDelete(pi: ExtensionAPI): void {
 				sessionFile: ctx.sessionManager.getSessionFile(),
 				settings: settingsOf(pi.getSettings()),
 			});
-			if (archive !== undefined) archives.set(event.toolCallId, archive);
+
+			if (archive !== undefined) {archives.set(event.toolCallId, archive);}
 		} catch {
 			// Archiving must never stop a command.
 		}
 	});
 
 	pi.on("tool_result", (event): ToolResultEventResult | undefined => {
-		if (event.toolName !== "bash") return;
+		if (event.toolName !== "bash") {return;}
+
 		const archive = archives.get(event.toolCallId);
-		if (archive === undefined) return;
+
+		if (archive === undefined) {return;}
+
 		archives.delete(event.toolCallId);
 		const line = archiveLine(archive);
 		const structuredContent = event.structuredContent;
+
 		return {
 			content: [...event.content, { type: "text", text: line }],
 			...(structuredContent === undefined ? {} : { structuredContent: structuredWithLine(structuredContent, line) }),

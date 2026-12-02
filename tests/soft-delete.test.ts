@@ -9,17 +9,19 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { driveSessionStart, driveToolCall, initScratchRepo, loadSoftDelete, makeWorkspace, type Workspace } from "./stand-in-pi.ts";
+import { driveSessionStart, driveToolCall, initScratchRepo, loadSoftDelete, makeWorkspace } from "./stand-in-pi.ts";
+import type { Workspace } from "./stand-in-pi.ts";
 
 /** Commit the given files in the given scratch repo. */
 const commitFiles = (repo: string, files: Record<string, string>): void => {
-	for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+	for (const [name, text] of Object.entries(files)) {writeFileSync(join(repo, name), text);}
+
 	execFileSync("git", ["-C", repo, "add", "."]);
 	execFileSync("git", ["-C", repo, "commit", "-qm", "start"]);
 };
 
 /** The archive folders the archive root holds, newest name last. */
-const archiveFolders = (workspace: Workspace): string[] =>
+const archiveFolders = (workspace: Workspace): Array<string> =>
 	existsSync(workspace.archiveRoot)
 		? readdirSync(workspace.archiveRoot, { withFileTypes: true })
 				.filter((entry) => entry.isDirectory())
@@ -30,6 +32,7 @@ const archiveFolders = (workspace: Workspace): string[] =>
 const onlyArchive = (workspace: Workspace): string => {
 	const folders = archiveFolders(workspace);
 	assert.equal(folders.length, 1, `expected one archive, found ${JSON.stringify(folders)}`);
+
 	return folders[0];
 };
 
@@ -49,11 +52,13 @@ const outsideTemporaryFolders = (prefix: string): string => mkdtempSync(join("/U
 const scratchRepo = (): string => {
 	const repo = outsideTemporaryFolders("pi-soft-delete-repo-");
 	initScratchRepo(repo);
+
 	return repo;
 };
 
 test("git checkout -- archives the changed content and a note naming the command, folder, session, rule and restore steps, without blocking", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "notes.txt": "the committed notes\n" });
 		writeFileSync(join(workspace.repo, "notes.txt"), "the uncommitted notes\n");
@@ -80,6 +85,7 @@ test("git checkout -- archives the changed content and a note naming the command
 test("a git discard run with git -C archives the repository it names and restores into it", async () => {
 	const workspace = makeWorkspace();
 	const repo = scratchRepo();
+
 	try {
 		commitFiles(repo, { "notes.txt": "committed\n" });
 		writeFileSync(join(repo, "notes.txt"), "changed in the repository git -C names\n");
@@ -105,6 +111,7 @@ test("a git discard behind a literal cd archives the repository the cd names", a
 	const workspace = makeWorkspace();
 	const repo = scratchRepo();
 	const elsewhere = scratchRepo();
+
 	try {
 		commitFiles(repo, { "notes.txt": "committed\n" });
 		writeFileSync(join(repo, "notes.txt"), "changed in the repository the cd names\n");
@@ -129,6 +136,7 @@ test("a git discard behind a literal cd archives the repository the cd names", a
 test("a git discard whose repository cannot be read notes that nothing was copied, with no restore command", async () => {
 	const workspace = makeWorkspace();
 	const folder = outsideTemporaryFolders("pi-soft-delete-norepo-");
+
 	try {
 		const handlers = loadSoftDelete(workspace.settings);
 		const result = await driveToolCall(handlers, workspace, "git checkout -- notes.txt", folder);
@@ -145,6 +153,7 @@ test("a git discard whose repository cannot be read notes that nothing was copie
 
 test("git clean -fd archives the untracked files", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "kept.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, "draft.txt"), "an untracked draft\n");
@@ -162,6 +171,7 @@ test("git clean -fd archives the untracked files", async () => {
 
 test("git reset --hard archives every changed and untracked file", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "changed.txt": "committed\n", "untouched.txt": "untouched\n" });
 		writeFileSync(join(workspace.repo, "changed.txt"), "changed in the working tree\n");
@@ -185,6 +195,7 @@ test("git worktree remove --force archives the linked worktree's changed and unt
 	const repo = join(parent, "repo");
 	initScratchRepo(repo);
 	const worktree = join(parent, "worktree");
+
 	try {
 		commitFiles(repo, { "notes.txt": "the committed notes\n" });
 		execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "feature", worktree]);
@@ -220,6 +231,7 @@ test("git worktree remove --force archives the linked worktree's changed and unt
 test("rm -rf .git archives the git metadata under the rule that protects it", async () => {
 	const workspace = makeWorkspace();
 	const repo = scratchRepo();
+
 	try {
 		commitFiles(repo, { "kept.txt": "committed\n" });
 		writeFileSync(join(repo, ".git", "soft-delete-proof"), "the unpushed history a deleted .git would lose\n");
@@ -245,6 +257,7 @@ test("a recursive delete behind a literal cd archives the folder the cd names", 
 	const workspace = makeWorkspace();
 	const cwd = outsideTemporaryFolders("pi-soft-delete-cwd-");
 	const target = outsideTemporaryFolders("pi-soft-delete-target-");
+
 	try {
 		mkdirSync(join(cwd, "sub"));
 		writeFileSync(join(cwd, "sub", "kept.txt"), "the folder the tool call ran in\n");
@@ -276,6 +289,7 @@ test("rm -rf of a folder outside the temporary folders archives the folder", asy
 	const workspace = makeWorkspace();
 	const cwd = outsideTemporaryFolders("pi-soft-delete-cwd-");
 	const victim = outsideTemporaryFolders("pi-soft-delete-victim-");
+
 	try {
 		mkdirSync(join(victim, "inner"));
 		writeFileSync(join(victim, "inner", "kept.txt"), "the folder's contents\n");
@@ -300,6 +314,7 @@ test("rm -rf of a folder inside /tmp archives nothing", async () => {
 	const workspace = makeWorkspace();
 	const cwd = outsideTemporaryFolders("pi-soft-delete-cwd-");
 	const victim = mkdtempSync("/tmp/pi-soft-delete-victim-");
+
 	try {
 		writeFileSync(join(victim, "kept.txt"), "the temporary folder's contents\n");
 
@@ -317,6 +332,7 @@ test("rm -rf of a folder inside /tmp archives nothing", async () => {
 
 test("a target over the size cap is named in the note but not copied", async () => {
 	const workspace = makeWorkspace({ maxBytes: 16 });
+
 	try {
 		commitFiles(workspace.repo, { "big.txt": "small\n" });
 		writeFileSync(join(workspace.repo, "big.txt"), "more than sixteen bytes of uncommitted text\n");
@@ -338,6 +354,7 @@ test("a target over the size cap is named as over the cap even when part of it c
 	const workspace = makeWorkspace({ maxBytes: 16 });
 	const cwd = outsideTemporaryFolders("pi-soft-delete-cwd-");
 	const victim = outsideTemporaryFolders("pi-soft-delete-unreadable-");
+
 	try {
 		writeFileSync(join(victim, "big.txt"), "more than sixteen bytes of text\n");
 		mkdirSync(join(victim, "locked"));
@@ -365,11 +382,13 @@ const backdatedArchive = (workspace: Workspace, name: string, when: Date): strin
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, "note.md"), "an archive from an earlier run\n");
 	utimesSync(folder, when, when);
+
 	return folder;
 };
 
 test("an archive older than the keep-days is deleted when the next archive is written", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "notes.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, "notes.txt"), "uncommitted\n");
@@ -387,6 +406,7 @@ test("an archive older than the keep-days is deleted when the next archive is wr
 
 test("archives older than the keep-days are deleted when a session starts", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "notes.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, "notes.txt"), "uncommitted\n");
@@ -406,7 +426,8 @@ test("archives older than the keep-days are deleted when a session starts", asyn
 
 test("the keep-days setting decides how old an archive may be", async () => {
 	// 100 years, so an archive from 2000 survives, where the default 7 days would delete it.
-	const workspace = makeWorkspace({ keepDays: 36500 });
+	const workspace = makeWorkspace({ keepDays: 36_500 });
+
 	try {
 		const kept = backdatedArchive(workspace, "2000-01-01_00-00-00_git.checkout-double-dash", new Date("2000-01-01T00:00:00Z"));
 
@@ -421,6 +442,7 @@ test("the keep-days setting decides how old an archive may be", async () => {
 
 test("a chained command notes the later parts it did not examine", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "notes.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, "notes.txt"), "uncommitted\n");
@@ -440,6 +462,7 @@ test("a chained command notes the later parts it did not examine", async () => {
 
 test("a command whose targets cannot be worked out gets a note only, saying so", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "kept.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, "draft.txt"), "an untracked draft\n");
@@ -458,6 +481,7 @@ test("a command whose targets cannot be worked out gets a note only, saying so",
 
 test("a secret rule archives nothing, because reading a secret destroys no work", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "kept.txt": "committed\n" });
 		writeFileSync(join(workspace.repo, ".env"), "A_SECRET=1\n");
@@ -474,6 +498,7 @@ test("a secret rule archives nothing, because reading a secret destroys no work"
 
 test("a failed copy is named in the note and the handler still does not block", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "locked.txt": "committed\n" });
 		const locked = join(workspace.repo, "locked.txt");
@@ -501,6 +526,7 @@ const bareRemote = (workspace: Workspace): string => {
 	const remote = join(workspace.dir, "remote.git");
 	execFileSync("git", ["init", "-q", "--bare", remote]);
 	execFileSync("git", ["-C", workspace.repo, "remote", "add", "origin", remote]);
+
 	return remote;
 };
 
@@ -509,6 +535,7 @@ const repoWithRemote = (workspace: Workspace): string => {
 	const remote = bareRemote(workspace);
 	commitFiles(workspace.repo, { "base.txt": "the base commit\n" });
 	execFileSync("git", ["-C", workspace.repo, "push", "-q", "origin", "HEAD:main"]);
+
 	return remote;
 };
 
@@ -517,6 +544,7 @@ const branchOnRemote = (workspace: Workspace, branch: string): string => {
 	execFileSync("git", ["-C", workspace.repo, "checkout", "-q", "-b", branch]);
 	commitFiles(workspace.repo, { "dropped.txt": `the commit only ${branch} reaches\n` });
 	execFileSync("git", ["-C", workspace.repo, "push", "-q", "origin", branch]);
+
 	return tipOf(workspace.repo, branch);
 };
 
@@ -524,16 +552,19 @@ const branchOnRemote = (workspace: Workspace, branch: string): string => {
 const branchBehindItsRemote = (workspace: Workspace, branch: string): string => {
 	const oldTip = branchOnRemote(workspace, branch);
 	execFileSync("git", ["-C", workspace.repo, "reset", "-q", "--hard", "HEAD~1"]);
+
 	return oldTip;
 };
 
 /** The restore commands the note gives, as the reader would run them. */
-const restoreCommandsOf = (archive: string): string[] => {
+const restoreCommandsOf = (archive: string): Array<string> => {
 	const lines = noteOf(archive)
 		.split("\n")
 		.map((text) => text.trim())
 		.filter((text) => text.startsWith("git fetch"));
+
 	assert.ok(lines.length > 0, `the note gives no git fetch command:\n${noteOf(archive)}`);
+
 	return lines;
 };
 
@@ -542,6 +573,7 @@ const restoreCommandOf = (archive: string): string => restoreCommandsOf(archive)
 
 test("a force push archives the remote's old tip in a bundle the note fetches back, without blocking", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		repoWithRemote(workspace);
 		const oldTip = branchBehindItsRemote(workspace, "feat");
@@ -562,6 +594,7 @@ test("a force push archives the remote's old tip in a bundle the note fetches ba
 
 test("a force-deleted local branch is archived in a bundle the note restores", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "base.txt": "the base commit\n" });
 		execFileSync("git", ["-C", workspace.repo, "checkout", "-q", "-b", "old"]);
@@ -585,6 +618,7 @@ test("a force-deleted local branch is archived in a bundle the note restores", a
 
 test("deleting a remote branch archives the remote's old tip in a bundle the note restores", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		repoWithRemote(workspace);
 		const oldTip = branchOnRemote(workspace, "gone");
@@ -607,6 +641,7 @@ test("deleting a remote branch archives the remote's old tip in a bundle the not
 
 test("deleting a tag archives the commit it names in a bundle the note restores", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "base.txt": "the tagged commit\n" });
 		execFileSync("git", ["-C", workspace.repo, "tag", "v1"]);
@@ -628,6 +663,7 @@ test("deleting a tag archives the commit it names in a bundle the note restores"
 
 test("a remote branch named with a colon in git push archives the old tip the note restores", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		repoWithRemote(workspace);
 		const oldTip = branchOnRemote(workspace, "gone");
@@ -651,6 +687,7 @@ test("a remote branch named with a colon in git push archives the old tip the no
 test("a mirror push archives the remote refs it removes in one bundle the note restores", async () => {
 	const workspace = makeWorkspace();
 	const other = join(workspace.dir, "other");
+
 	try {
 		const remote = repoWithRemote(workspace);
 		execFileSync("git", ["clone", "-q", remote, other]);
@@ -679,6 +716,7 @@ test("a mirror push archives the remote refs it removes in one bundle the note r
 
 test("a bundle over the size cap is named in the note but not written", async () => {
 	const workspace = makeWorkspace({ maxBytes: 1 });
+
 	try {
 		repoWithRemote(workspace);
 		branchBehindItsRemote(workspace, "feat");
@@ -700,6 +738,7 @@ test("a bundle over the size cap is named in the note but not written", async ()
 
 test("a remote that cannot be fetched is named in the note and the handler does not block", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		commitFiles(workspace.repo, { "base.txt": "the base commit\n" });
 		execFileSync("git", ["-C", workspace.repo, "remote", "add", "origin", join(workspace.dir, "missing.git")]);
@@ -718,6 +757,7 @@ test("a remote that cannot be fetched is named in the note and the handler does 
 
 test("a force push written with a plus refspec archives the remote's old tip", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		repoWithRemote(workspace);
 		const oldTip = branchBehindItsRemote(workspace, "feat");
@@ -738,11 +778,13 @@ test("a force push written with a plus refspec archives the remote's old tip", a
 
 test("a force push that also names a lease, run with git -C, archives the old tip the note restores", async () => {
 	const workspace = makeWorkspace();
+
 	try {
 		repoWithRemote(workspace);
 		const oldTip = branchBehindItsRemote(workspace, "feat");
 
 		const handlers = loadSoftDelete(workspace.settings);
+
 		const result = await driveToolCall(
 			handlers,
 			workspace,
