@@ -30,4 +30,4 @@ The folder mirrors upstream's `src/` so that the relative imports in each file s
 
 Upstream's README says to vendor anti-slop, not to depend on it as an npm package. To update, fetch a newer upstream commit, compare each file above against it, copy in the changes, and update the commit hash in this README. `@oxlint/plugins` in `package.json` must stay at the same exact version as `oxlint`, because the plugin imports from it.
 
-The repo's `lint` script runs `oxlint .`, which also lints this folder. Upstream's own lint rules and test suite are not run here.
+`oxlint.config.ts` lists this folder in `ignorePatterns`, so `npm run lint` does not lint these files. Upstream's own lint rules and test suite are not run here. `vendor/eslint-stylistic/UPSTREAM.md` differs from upstream only in its last two paragraphs, which describe this repo's checks in place of upstream's.
