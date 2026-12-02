@@ -40,7 +40,7 @@ const isSessionStartHandler = (
 ): _handler is SessionStartHandler => event === "session_start";
 
 /** The stand-in implements only what the extension reads; anything else throws if a test ever reaches it. */
-const unused = (name: string): never => {
+const unimplemented = (name: string): never => {
 	throw new Error(`stand-in pi does not implement ${name}`);
 };
 
@@ -111,54 +111,54 @@ export const loadSoftDelete = (settings: PiSettings): Handlers => {
 	const pi: ExtensionAPI = {
 		// The stand-in records the three events the tests drive and ignores every other event.
 		on(event: string, handler: StandInHandler): () => void {
-			if (event === "tool_call" && isToolCallHandler(event, handler)) {
+			if (isToolCallHandler(event, handler)) {
 				handlers.toolCall = handler;
 			}
 
-			if (event === "tool_result" && isToolResultHandler(event, handler)) {
+			if (isToolResultHandler(event, handler)) {
 				handlers.toolResult = handler;
 			}
 
-			if (event === "session_start" && isSessionStartHandler(event, handler)) {
+			if (isSessionStartHandler(event, handler)) {
 				handlers.sessionStart = handler;
 			}
 
 			return () => {};
 		},
-		registerTool: () => unused("pi.registerTool"),
-		registerCommand: () => unused("pi.registerCommand"),
-		registerShortcut: () => unused("pi.registerShortcut"),
-		registerFlag: () => unused("pi.registerFlag"),
-		getFlag: () => unused("pi.getFlag"),
-		registerMessageRenderer: () => unused("pi.registerMessageRenderer"),
-		registerMarkdownTransformer: () => unused("pi.registerMarkdownTransformer"),
-		registerEntryRenderer: () => unused("pi.registerEntryRenderer"),
-		registerToolRenderer: () => unused("pi.registerToolRenderer"),
-		sendMessage: () => unused("pi.sendMessage"),
-		sendUserMessage: () => unused("pi.sendUserMessage"),
-		appendEntry: () => unused("pi.appendEntry"),
-		setSessionName: () => unused("pi.setSessionName"),
-		getSessionName: () => unused("pi.getSessionName"),
-		setLabel: () => unused("pi.setLabel"),
-		exec: () => unused("pi.exec"),
-		getActiveTools: () => unused("pi.getActiveTools"),
-		getAllTools: () => unused("pi.getAllTools"),
+		registerTool: () => unimplemented("pi.registerTool"),
+		registerCommand: () => unimplemented("pi.registerCommand"),
+		registerShortcut: () => unimplemented("pi.registerShortcut"),
+		registerFlag: () => unimplemented("pi.registerFlag"),
+		getFlag: () => unimplemented("pi.getFlag"),
+		registerMessageRenderer: () => unimplemented("pi.registerMessageRenderer"),
+		registerMarkdownTransformer: () => unimplemented("pi.registerMarkdownTransformer"),
+		registerEntryRenderer: () => unimplemented("pi.registerEntryRenderer"),
+		registerToolRenderer: () => unimplemented("pi.registerToolRenderer"),
+		sendMessage: () => unimplemented("pi.sendMessage"),
+		sendUserMessage: () => unimplemented("pi.sendUserMessage"),
+		appendEntry: () => unimplemented("pi.appendEntry"),
+		setSessionName: () => unimplemented("pi.setSessionName"),
+		getSessionName: () => unimplemented("pi.getSessionName"),
+		setLabel: () => unimplemented("pi.setLabel"),
+		exec: () => unimplemented("pi.exec"),
+		getActiveTools: () => unimplemented("pi.getActiveTools"),
+		getAllTools: () => unimplemented("pi.getAllTools"),
 		getSettings: (): PiSettings => settings,
-		setActiveTools: () => unused("pi.setActiveTools"),
-		getCommands: () => unused("pi.getCommands"),
-		setModel: () => unused("pi.setModel"),
-		getThinkingLevel: () => unused("pi.getThinkingLevel"),
-		setThinkingLevel: () => unused("pi.setThinkingLevel"),
-		registerProvider: () => unused("pi.registerProvider"),
-		unregisterProvider: () => unused("pi.unregisterProvider"),
-		registerMcpServer: () => unused("pi.registerMcpServer"),
-		unregisterMcpServer: () => unused("pi.unregisterMcpServer"),
-		getMcpServers: () => unused("pi.getMcpServers"),
-		registerVirtualModel: () => unused("pi.registerVirtualModel"),
-		unregisterVirtualModel: () => unused("pi.unregisterVirtualModel"),
+		setActiveTools: () => unimplemented("pi.setActiveTools"),
+		getCommands: () => unimplemented("pi.getCommands"),
+		setModel: () => unimplemented("pi.setModel"),
+		getThinkingLevel: () => unimplemented("pi.getThinkingLevel"),
+		setThinkingLevel: () => unimplemented("pi.setThinkingLevel"),
+		registerProvider: () => unimplemented("pi.registerProvider"),
+		unregisterProvider: () => unimplemented("pi.unregisterProvider"),
+		registerMcpServer: () => unimplemented("pi.registerMcpServer"),
+		unregisterMcpServer: () => unimplemented("pi.unregisterMcpServer"),
+		getMcpServers: () => unimplemented("pi.getMcpServers"),
+		registerVirtualModel: () => unimplemented("pi.registerVirtualModel"),
+		unregisterVirtualModel: () => unimplemented("pi.unregisterVirtualModel"),
 		get events(): ExtensionAPI["events"] {
 			if (eventBus === undefined) {
-				return unused("pi.events");
+				return unimplemented("pi.events");
 			}
 
 			return eventBus;
@@ -175,74 +175,74 @@ export const loadSoftDelete = (settings: PiSettings): Handlers => {
 
 export const contextFor = (cwd: string, sessionFile: string): ExtensionContext => ({
 	ui: {
-		select: () => unused("ui.select"),
-		confirm: () => unused("ui.confirm"),
-		input: () => unused("ui.input"),
-		notify: () => unused("ui.notify"),
-		onTerminalInput: () => unused("ui.onTerminalInput"),
-		setStatus: () => unused("ui.setStatus"),
-		setWorkingMessage: () => unused("ui.setWorkingMessage"),
-		setWorkingVisible: () => unused("ui.setWorkingVisible"),
-		setWorkingIndicator: () => unused("ui.setWorkingIndicator"),
-		setHiddenThinkingLabel: () => unused("ui.setHiddenThinkingLabel"),
-		setWidget: () => unused("ui.setWidget"),
-		setFooter: () => unused("ui.setFooter"),
-		setHeader: () => unused("ui.setHeader"),
-		setTitle: () => unused("ui.setTitle"),
-		custom: () => unused("ui.custom"),
-		pasteToEditor: () => unused("ui.pasteToEditor"),
-		setEditorText: () => unused("ui.setEditorText"),
-		getEditorText: () => unused("ui.getEditorText"),
-		editor: () => unused("ui.editor"),
-		addAutocompleteProvider: () => unused("ui.addAutocompleteProvider"),
-		setEditorComponent: () => unused("ui.setEditorComponent"),
-		getEditorComponent: () => unused("ui.getEditorComponent"),
+		select: () => unimplemented("ui.select"),
+		confirm: () => unimplemented("ui.confirm"),
+		input: () => unimplemented("ui.input"),
+		notify: () => unimplemented("ui.notify"),
+		onTerminalInput: () => unimplemented("ui.onTerminalInput"),
+		setStatus: () => unimplemented("ui.setStatus"),
+		setWorkingMessage: () => unimplemented("ui.setWorkingMessage"),
+		setWorkingVisible: () => unimplemented("ui.setWorkingVisible"),
+		setWorkingIndicator: () => unimplemented("ui.setWorkingIndicator"),
+		setHiddenThinkingLabel: () => unimplemented("ui.setHiddenThinkingLabel"),
+		setWidget: () => unimplemented("ui.setWidget"),
+		setFooter: () => unimplemented("ui.setFooter"),
+		setHeader: () => unimplemented("ui.setHeader"),
+		setTitle: () => unimplemented("ui.setTitle"),
+		custom: () => unimplemented("ui.custom"),
+		pasteToEditor: () => unimplemented("ui.pasteToEditor"),
+		setEditorText: () => unimplemented("ui.setEditorText"),
+		getEditorText: () => unimplemented("ui.getEditorText"),
+		editor: () => unimplemented("ui.editor"),
+		addAutocompleteProvider: () => unimplemented("ui.addAutocompleteProvider"),
+		setEditorComponent: () => unimplemented("ui.setEditorComponent"),
+		getEditorComponent: () => unimplemented("ui.getEditorComponent"),
 		get theme(): never {
-			throw new Error("stand-in pi does not implement ui.theme");
+			return unimplemented("ui.theme");
 		},
-		getAllThemes: () => unused("ui.getAllThemes"),
-		getTheme: () => unused("ui.getTheme"),
-		setTheme: () => unused("ui.setTheme"),
-		getToolsExpanded: () => unused("ui.getToolsExpanded"),
-		setToolsExpanded: () => unused("ui.setToolsExpanded"),
+		getAllThemes: () => unimplemented("ui.getAllThemes"),
+		getTheme: () => unimplemented("ui.getTheme"),
+		setTheme: () => unimplemented("ui.setTheme"),
+		getToolsExpanded: () => unimplemented("ui.getToolsExpanded"),
+		setToolsExpanded: () => unimplemented("ui.setToolsExpanded"),
 	},
 	mode: "tui",
 	hasUI: false,
 	cwd,
 	sessionManager: {
-		getCwd: () => unused("sessionManager.getCwd"),
-		getSessionDir: () => unused("sessionManager.getSessionDir"),
-		getSessionId: () => unused("sessionManager.getSessionId"),
+		getCwd: () => unimplemented("sessionManager.getCwd"),
+		getSessionDir: () => unimplemented("sessionManager.getSessionDir"),
+		getSessionId: () => unimplemented("sessionManager.getSessionId"),
 		getSessionFile: (): string | undefined => sessionFile,
-		getLeafId: () => unused("sessionManager.getLeafId"),
-		getLeafEntry: () => unused("sessionManager.getLeafEntry"),
-		getEntry: () => unused("sessionManager.getEntry"),
-		getLabel: () => unused("sessionManager.getLabel"),
-		getBranch: () => unused("sessionManager.getBranch"),
-		buildContextEntries: () => unused("sessionManager.buildContextEntries"),
-		buildSessionProjection: () => unused("sessionManager.buildSessionProjection"),
-		getHeader: () => unused("sessionManager.getHeader"),
-		getEntries: () => unused("sessionManager.getEntries"),
-		getTree: () => unused("sessionManager.getTree"),
-		getSessionName: () => unused("sessionManager.getSessionName"),
+		getLeafId: () => unimplemented("sessionManager.getLeafId"),
+		getLeafEntry: () => unimplemented("sessionManager.getLeafEntry"),
+		getEntry: () => unimplemented("sessionManager.getEntry"),
+		getLabel: () => unimplemented("sessionManager.getLabel"),
+		getBranch: () => unimplemented("sessionManager.getBranch"),
+		buildContextEntries: () => unimplemented("sessionManager.buildContextEntries"),
+		buildSessionProjection: () => unimplemented("sessionManager.buildSessionProjection"),
+		getHeader: () => unimplemented("sessionManager.getHeader"),
+		getEntries: () => unimplemented("sessionManager.getEntries"),
+		getTree: () => unimplemented("sessionManager.getTree"),
+		getSessionName: () => unimplemented("sessionManager.getSessionName"),
 	},
 	get modelRegistry(): ExtensionContext["modelRegistry"] {
-		return unused("modelRegistry");
+		return unimplemented("modelRegistry");
 	},
 	set modelRegistry(registry: ExtensionContext["modelRegistry"]) {
-		unused(`modelRegistry setter received ${registry.constructor.name}`);
+		unimplemented(`modelRegistry setter received ${registry.constructor.name}`);
 	},
 	model: undefined,
 	scopedModels: [],
-	isIdle: () => unused("isIdle"),
-	isProjectTrusted: () => unused("isProjectTrusted"),
+	isIdle: () => unimplemented("isIdle"),
+	isProjectTrusted: () => unimplemented("isProjectTrusted"),
 	signal: undefined,
-	abort: () => unused("abort"),
-	hasPendingMessages: () => unused("hasPendingMessages"),
-	shutdown: () => unused("shutdown"),
-	getContextUsage: () => unused("getContextUsage"),
-	compact: () => unused("compact"),
-	getSystemPrompt: () => unused("getSystemPrompt"),
+	abort: () => unimplemented("abort"),
+	hasPendingMessages: () => unimplemented("hasPendingMessages"),
+	shutdown: () => unimplemented("shutdown"),
+	getContextUsage: () => unimplemented("getContextUsage"),
+	compact: () => unimplemented("compact"),
+	getSystemPrompt: () => unimplemented("getSystemPrompt"),
 });
 
 export const bashCall = (command: string, toolCallId = DEFAULT_TOOL_CALL_ID): ToolCallEvent => ({
