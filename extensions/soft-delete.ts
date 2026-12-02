@@ -15,30 +15,38 @@ import type {
 	ToolResultEvent,
 	ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { archiveCommand, purgeArchives, settingsOf } from "./archive.ts";
+import { archiveCommand, isPlainObject, isString, purgeArchives, settingsOf } from "./archive.ts";
 
 /** The one line a bash result gains when an archive holds what its command destroyed. */
 const archiveLine = (archive: string): string =>
 	`soft-delete kept a copy of what this command destroyed in ${archive}; its note.md says how to restore it.`;
 
+/** The bash tool's input, with its command left unknown until it is parsed below. */
+type BashInputFields = {
+	command: unknown;
+};
+
+/** Whether a value from outside holds the bash tool's input. */
+const isBashInputFields = (value: unknown): value is BashInputFields => isPlainObject(value);
+
+/** The structured result's fields, with `output` left unknown: pi types the result, never the field, so the handler narrows it with isString below. */
+type StructuredFields = {
+	output?: unknown;
+};
+
+/** Whether a value from outside holds the structured result's fields. */
+const isStructuredFields = (value: unknown): value is StructuredFields => isPlainObject(value);
+
 /**
- * The structured result with the line added to its `output`, for the programmatic callers
- * that read structured content instead of text, or the value as it stands when it has no
- * output. A handler that replaces `content` must return the structured content too, or pi
- * drops it.
+ * The structured result with the line added to a string `output`. The caller parses the
+ * outside value into fields first, so this only names what it adds; the return is pi's
+ * structured result type, since the new `output` is a string and the spread keeps the rest.
  */
 const structuredWithLine = (
-	structuredContent: NonNullable<ToolResultEvent["structuredContent"]>,
+	structuredContent: StructuredFields,
+	output: string,
 	line: string,
 ): NonNullable<ToolResultEvent["structuredContent"]> => {
-	if (structuredContent === null || typeof structuredContent !== "object" || Array.isArray(structuredContent)) {
-		return structuredContent;
-	}
-
-	const output = (structuredContent as { output?: unknown }).output;
-
-	if (typeof output !== "string") {return structuredContent;}
-
 	return { ...structuredContent, output: `${output}\n\n${line}` };
 };
 
@@ -57,9 +65,13 @@ export default function softDelete(pi: ExtensionAPI): void {
 	pi.on("tool_call", (event, ctx) => {
 		if (event.toolName !== "bash") {return;}
 
-		const command = event.input?.command;
+		if (!isBashInputFields(event.input)) {return;}
 
-		if (typeof command !== "string" || command.trim() === "") {return;}
+		const command = event.input.command;
+
+		if (!isString(command)) {return;}
+
+		if (command.trim() === "") {return;}
 
 		try {
 			const archive = archiveCommand({
@@ -83,12 +95,22 @@ export default function softDelete(pi: ExtensionAPI): void {
 		if (archive === undefined) {return;}
 
 		archives.delete(event.toolCallId);
-		const line = archiveLine(archive);
-		const structuredContent = event.structuredContent;
 
-		return {
+		const line = archiveLine(archive);
+
+		const result: ToolResultEventResult = {
 			content: [...event.content, { type: "text", text: line }],
-			...(structuredContent === undefined ? {} : { structuredContent: structuredWithLine(structuredContent, line) }),
 		};
+
+		if (event.structuredContent !== undefined) {
+			const structuredContent = event.structuredContent;
+
+			result.structuredContent =
+				isStructuredFields(structuredContent) && isString(structuredContent.output)
+					? structuredWithLine(structuredContent, structuredContent.output, line)
+					: structuredContent;
+		}
+
+		return result;
 	});
 }
