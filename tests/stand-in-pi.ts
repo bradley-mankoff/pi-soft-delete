@@ -63,23 +63,20 @@ export const makeWorkspace = (overrides: Partial<SoftDeleteSettings> = {}): Work
 	};
 };
 
-type Handlers = {
-	toolCall?: (event: ToolCallEvent, ctx: ExtensionContext) => Promise<ToolCallEventResult | void> | ToolCallEventResult | void;
-	toolResult?: (
-		event: ToolResultEvent,
-		ctx: ExtensionContext,
-	) => Promise<ToolResultEventResult | undefined> | ToolResultEventResult | undefined;
-	sessionStart?: (event: SessionStartEvent, ctx: ExtensionContext) => Promise<void> | void;
-};
-
-/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+/** The `tool_call` handler the extension registers with pi. */
 type ToolCallHandler = ExtensionHandler<ToolCallEvent, ToolCallEventResult>;
 
-/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+/** The `tool_result` handler the extension registers with pi. */
 type ToolResultHandler = ExtensionHandler<ToolResultEvent, ToolResultEventResult>;
 
-/** The handler types the extension registers with pi, one per event the stand-in keeps. */
+/** The `session_start` handler the extension registers with pi. */
 type SessionStartHandler = ExtensionHandler<SessionStartEvent>;
+
+type Handlers = {
+	toolCall?: ToolCallHandler;
+	toolResult?: ToolResultHandler;
+	sessionStart?: SessionStartHandler;
+};
 
 /** Load the extension against a stand-in pi and return the handlers it registered. */
 export const loadSoftDelete = (settings: PiSettings): Handlers => {
