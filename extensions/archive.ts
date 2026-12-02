@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { checkCommand } from "cc-safety-net/api";
 
 /** The settings under pi's `softDelete` key, after defaults are filled in. */
@@ -37,8 +38,8 @@ const expandTilde = (path: string): string => {
 	return path;
 };
 
-/** The part of pi's settings this package reads: everything else is left to pi. */
-export type PiSettings = {
+/** What pi hands the extension, plus the key this package reads; the key stays unknown until settingsOf parses it. */
+export type PiSettings = ReturnType<ExtensionAPI["getSettings"]> & {
 	softDelete?: unknown;
 };
 
@@ -50,7 +51,7 @@ type SoftDeleteFields = {
 };
 
 /** Whether a value from outside is an object, so its named fields can be read. */
-export const isSoftDeleteFields = (value: unknown): value is SoftDeleteFields => {
+const isSoftDeleteFields = (value: unknown): value is SoftDeleteFields => {
 	return Object.prototype.toString.call(value) === "[object Object]";
 };
 
@@ -60,7 +61,7 @@ export const isString = (value: unknown): value is string => {
 };
 
 /** Whether a value from outside is a finite number, so numeric comparisons can be used. */
-export const isFiniteNumber = (value: unknown): value is number => {
+const isFiniteNumber = (value: unknown): value is number => {
 	return Number.isFinite(value);
 };
 

@@ -31,9 +31,9 @@ const isBashInputFields = (value: unknown): value is BashInputFields => {
 	return Object.prototype.toString.call(value) === "[object Object]";
 };
 
-/** The structured result's fields, with `output` as pi types it, so the rest is preserved. */
+/** The structured result's fields, with `output` left unknown: pi types the result, never the field, so the handler narrows it with isString below. */
 type StructuredFields = {
-	output: NonNullable<ToolResultEvent["structuredContent"]>;
+	output?: unknown;
 };
 
 /** Whether a value from outside is an object, so its named fields can be read. */
@@ -42,14 +42,15 @@ const isStructuredFields = (value: unknown): value is StructuredFields => {
 };
 
 /**
- * The structured fields with the line added to a string `output`. The caller parses the
- * outside value into fields first, so this only names what it adds.
+ * The structured result with the line added to a string `output`. The caller parses the
+ * outside value into fields first, so this only names what it adds; the return is pi's
+ * structured result type, since the new `output` is a string and the spread keeps the rest.
  */
 const structuredWithLine = (
 	structuredContent: StructuredFields,
 	output: string,
 	line: string,
-): StructuredFields => {
+): NonNullable<ToolResultEvent["structuredContent"]> => {
 	return { ...structuredContent, output: `${output}\n\n${line}` };
 };
 
